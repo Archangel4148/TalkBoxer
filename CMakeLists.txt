@@ -23,7 +23,8 @@ add_library(talkbox-core
     src/talkbox/src/MidiSession.cpp
     src/talkbox/src/Esp32Pump.cpp
     src/talkbox/src/ShortMessage.cpp
-    src/talkbox/src/KeyboardFeed.cpp)
+    src/talkbox/src/KeyboardFeed.cpp
+    src/talkbox/src/InstrumentQueue.cpp)
 target_link_libraries(talkbox-core PUBLIC Threads::Threads)
 target_include_directories(talkbox-core
     PUBLIC
@@ -73,7 +74,8 @@ add_executable(talkbox-tests
     tests/pump_tests.cpp
     tests/short_message_tests.cpp
     tests/keyboard_feed_tests.cpp
-    tests/single_port_tests.cpp)
+    tests/single_port_tests.cpp
+    tests/queue_tests.cpp)
 target_link_libraries(talkbox-tests PRIVATE talkbox-core)
 target_include_directories(talkbox-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 if(MSVC)
@@ -123,27 +125,54 @@ if(TALKBOX_BUILD_UI)
         VERSION ${PROJECT_VERSION}
         COMPANY_NAME "TalkBoxer"
         BUNDLE_ID app.talkbox
+        ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/src/ui/icons/talkbox.png"
         NEEDS_WEB_BROWSER FALSE
         NEEDS_CURL FALSE)
+    juce_add_binary_data(talkbox-ui-assets SOURCES src/ui/icons/talkbox.png)
     set_target_properties(talkbox-ui PROPERTIES OUTPUT_NAME "talkbox-ui")
 
     target_sources(talkbox-ui PRIVATE
+        src/ui/AppIcon.cpp
         src/ui/Main.cpp
         src/ui/MainComponent.cpp
         src/ui/BridgeController.cpp
         src/ui/TalkboxLookAndFeel.cpp
         src/ui/Palette.cpp
         src/ui/UserSettings.cpp
-        src/ui/Widgets.cpp)
+        src/ui/Widgets.cpp
+        src/ui/Tabs.cpp
+        src/ui/SettingsPage.cpp
+        src/ui/InstrumentHost.cpp)
     target_include_directories(talkbox-ui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/ui)
     target_compile_definitions(talkbox-ui PRIVATE
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
-        JUCE_REPORT_APP_USAGE=0)
+        JUCE_REPORT_APP_USAGE=0
+        JUCE_PLUGINHOST_VST3=1
+        JUCE_PLUGINHOST_VST=0
+        JUCE_PLUGINHOST_AU=0
+        JUCE_PLUGINHOST_LV2=0
+        JUCE_ASIO=0
+        JUCE_JACK=0)
+    if(WIN32)
+        target_compile_definitions(talkbox-ui PRIVATE
+            JUCE_WASAPI=1
+            JUCE_WASAPI_EXCLUSIVE=0
+            JUCE_DIRECTSOUND=0
+            JUCE_ALSA=0)
+    else()
+        target_compile_definitions(talkbox-ui PRIVATE
+            JUCE_ALSA=1
+            JUCE_WASAPI=0)
+    endif()
     target_link_libraries(talkbox-ui PRIVATE
         talkbox-host
+        juce::juce_audio_utils
+        juce::juce_audio_processors
+        juce::juce_audio_devices
         juce::juce_gui_basics
-        juce::juce_recommended_config_flags)
+        juce::juce_recommended_config_flags
+        talkbox-ui-assets)
     if(MSVC)
         target_compile_options(talkbox-ui PRIVATE /W4 /permissive- /utf-8)
     else()

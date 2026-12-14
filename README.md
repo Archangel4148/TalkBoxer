@@ -2,7 +2,7 @@
 
 Agents continuing this repo: read [AGENTS.md](AGENTS.md) before the specification.
 
-A desktop app for a custom talkbox controller. The ESP32-C3 sends pitch bend and mod-wheel MIDI over USB serial. This program reads that stream, takes a USB MIDI keyboard as well, and publishes clean MIDI for another host to play. Hosting a VST3 instrument inside the same window is the later mode. It uses the same MIDI pipeline.
+A desktop app for a custom talkbox controller. The ESP32-C3 sends pitch bend and mod-wheel MIDI over USB serial. This program reads that stream, takes a USB MIDI keyboard as well, and publishes clean MIDI for another host to play. It can also load one VST3 in the same window and play that plugin's audio to an output you choose. The plugin hears the same merged stream.
 
 Linux Mint is the primary platform. Windows is required too. On Windows, mode 1 can send into one existing virtual MIDI cable (loopMIDI or the same kind of tool) so Reaper or Dexed can see the port. The app does not require Hairless.
 
@@ -17,13 +17,13 @@ The portable core, with tests that do not need the talkbox:
 - `Esp32Pump`, a read thread over a `BytePort`. Tests drive it with an in-memory port. Silence, including calibration, stays connected.
 - `talkbox-decode`, which prints a raw serial capture as one event per line.
 - `talkbox`, a console bridge. It opens the serial port, an optional USB MIDI keyboard, and a MIDI output.
-- `talkbox-ui`, the same bridge in a window: device choices, channel and port routing, panic, live stick and wheel readouts, and a saved colour theme. The first configure downloads JUCE. The core library does not link it.
+- `talkbox-ui`, the same bridge in a window: device choices, channel and port routing, panic, live stick and wheel readouts, a saved colour theme, one VST3 instrument, and a system audio output. The plugin hears the merged stream even when that MIDI port is unpublished. The first configure downloads JUCE. The core library does not link it. Audio is WASAPI shared on Windows and ALSA on Linux.
 
 `SerialPort` opens a Windows COM port or a Linux tty at 115200 8N1 and asserts DTR so the OLED can show `MIDI OK`. Keyboard bytes are ordinary MIDI short messages. On Windows the bridge writes one router port (merged, unless `--forward` says otherwise) to an existing virtual cable. On Linux it creates an ALSA client named Talkbox with ports Talkbox, Keyboard, and Merged.
 
 `talkbox-host-tests` only tries names that are not devices. No talkbox, keyboard, or virtual cable was opened for that check. The Linux ALSA code has not been compiled on Mint yet.
 
-Not built yet: the window, and the VST3 host.
+The window and the VST3 host were built on Windows. One VST3 was loaded there and its audio played. The Linux ALSA path has not been compiled on Mint yet.
 
 ## Layout
 
@@ -103,7 +103,19 @@ talkbox --serial /dev/ttyACM0 --keyboard "My Keyboard:My Keyboard MIDI 1"
 
 Ctrl+C sends panic for each source that was playing and exits. A name that is not a device fails without writing MIDI. This path has not been tried with the talkbox or a keyboard attached.
 
-The window is the `talkbox-ui` target, titled TalkBoxer. It remembers the theme and the last device and routing choices, and it does not connect until you click. The gear opens the colour themes. On Windows, pick the loopMIDI cable under MIDI output and leave Cable carries on Merged. On Linux the window creates the Talkbox ALSA ports when it opens.
+The window is the `talkbox-ui` target, titled TalkBoxer. Live, Devices, Routing, and Instrument are tabs. The icon at the end of a tab opens that panel in its own window; click the icon again, or the window's close mark, to dock it. Panic stays on the main window. The window remembers the theme, the last device and routing choices, the last plugin, the last audio device, which tab to open, and any shortcuts. It does not connect, open audio, or load a plugin until you click. The gear opens settings: the colour themes, the tab the window opens on, and shortcuts. Every shortcut starts as No key. Click a binding and press a key. Delete clears it. Escape cancels. A plugin editor opens in its own window. Closing that window leaves the instrument playing, and Show editor opens it again. A plugin with no editor shows a parameter list in that window when it has parameters. Scan looks in the system VST3 folders plus any folder you add. On Windows, pick the loopMIDI cable under MIDI output and leave Cable carries on Merged; the instrument output is a WASAPI device. On Linux the window creates the Talkbox ALSA ports, and the instrument output is an ALSA device.
+
+From the repository, these start a window that is already built. If there is no executable, they configure and build `talkbox-ui` first.
+
+```bat
+powershell -ExecutionPolicy Bypass -File scripts\run-ui.ps1
+```
+
+```bash
+bash scripts/run-ui.sh
+```
+
+The same build by hand:
 
 ```bat
 cmake --build build --config Release --target talkbox-ui
@@ -114,4 +126,4 @@ A single-config build (Ninja) still places the executable under `talkbox-ui_arte
 
 ## Next
 
-Add the in-process VST3 host as a second destination on that same pipeline, and put its controls in this window.
+Build this on Linux Mint and load a native VST3 there. On Windows, one VST3 was loaded and its audio played. The Linux ALSA path has not been compiled on Mint yet.

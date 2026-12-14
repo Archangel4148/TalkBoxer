@@ -1,17 +1,24 @@
 #pragma once
 
 #include "BridgeController.hpp"
+#include "InstrumentHost.hpp"
+#include "SettingsPage.hpp"
+#include "Tabs.hpp"
 #include "TalkboxLookAndFeel.hpp"
 #include "UserSettings.hpp"
 #include "Widgets.hpp"
 
+#include <array>
+#include <memory>
 #include <vector>
 
 namespace talkbox::ui {
 
-// Mode 1 window. It calls the session for settings, panic, and a snapshot.
-// It does not parse serial bytes or talk to a plugin.
-class MainComponent : public juce::Component, private juce::Timer {
+struct PoppedPanel;
+
+// Window over the session. It calls the session for settings, panic, and a
+// snapshot, and it hosts one VST3 on the merged stream. It does not parse.
+class MainComponent : public juce::Component, private juce::Timer, private juce::KeyListener {
 public:
     MainComponent();
     ~MainComponent() override;
@@ -42,14 +49,31 @@ private:
     void layoutLive(juce::Rectangle<int> area);
     void layoutDevices(juce::Rectangle<int> area);
     void layoutRouting(juce::Rectangle<int> area);
+    void layoutInstrument(juce::Rectangle<int> area);
+    void refillPlugins();
+    void refillAudio(bool probe);
+    void rememberPluginState();
+    void togglePlugin();
+    void toggleAudio();
+    void chooseFolder();
+    void scanPlugins();
+    PluginChoice selectedPlugin() const;
+    void popOut(int index);
+    void dock(int index);
+    void selectTab(int index, bool remember);
+    void runCommand(const juce::String& action);
+    bool handleShortcutKey(const juce::KeyPress& key);
+    bool keyPressed(const juce::KeyPress& key, juce::Component* originating) override;
     bool popupOpen() const;
-    void paintCard(juce::Graphics& g, juce::Rectangle<int> bounds) const;
     void colourWindow();
+
+    enum class Page { Main, Appearance };
 
     UserSettings settings_;
     Palette palette_;
     TalkboxLookAndFeel laf_;
     BridgeController controller_;
+    InstrumentHost host_;
 
     juce::Label title_;
     juce::Label subtitle_;
@@ -58,7 +82,9 @@ private:
     juce::Label liveTitle_;
     juce::Label devicesTitle_;
     juce::Label routingTitle_;
-    juce::Label appearanceTitle_;
+    juce::Label instrumentTitle_;
+    juce::Label instrumentStatus_;
+    juce::Label editorTitle_;
     MeterReadout pitch_;
     MeterReadout wheel_;
     juce::Label talkboxStatus_;
@@ -83,17 +109,33 @@ private:
     juce::TextButton panicTalkbox_;
     juce::TextButton panicKeyboard_;
     juce::TextButton panicAll_;
-    HintLabel appearanceHint_;
-    std::vector<std::unique_ptr<ThemeCard>> themeCards_;
+    juce::Label pluginLabel_;
+    juce::Label audioLabel_;
+    juce::ComboBox pluginCombo_;
+    juce::ComboBox audioDevice_;
+    juce::ComboBox sampleRate_;
+    juce::ComboBox bufferSize_;
+    juce::ComboBox channelPair_;
+    juce::TextButton folderButton_;
+    juce::TextButton scanButton_;
+    juce::TextButton pluginButton_;
+    juce::TextButton editorButton_;
+    juce::TextButton audioButton_;
+    TabStrip tabs_;
+    std::array<SectionPanel, 4> panels_;
+    std::array<std::unique_ptr<PoppedPanel>, 4> popped_;
+    SettingsPage settingsPage_;
+    juce::Viewport settingsViewport_;
 
-    bool settingsOpen_ = false;
+    Page page_ = Page::Main;
+    int selectedTab_ = 0;
     juce::String bannerText_;
     int tick_ = 0;
+    int outputChannels_ = 2;
+    std::unique_ptr<juce::FileChooser> folderChooser_;
     juce::Rectangle<int> headerMark_;
     juce::Rectangle<int> bannerBounds_;
-    juce::Rectangle<int> liveBounds_;
-    juce::Rectangle<int> devicesBounds_;
-    juce::Rectangle<int> routingBounds_;
+    juce::Rectangle<int> placeholderBounds_;
 };
 
 }  // namespace talkbox::ui

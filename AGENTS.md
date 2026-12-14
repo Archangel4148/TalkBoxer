@@ -14,7 +14,7 @@ One program that owns the talkbox’s inputs, with two destinations on the same 
 - keyboard only
 - both merged
 
-**Mode 2, later.** Same pipeline, plus an in-process VST3. Embed the plugin editor when the plugin allows it. Send that plugin’s audio to the talkbox driver. A plugin that makes sound is still a success if its editor cannot embed.
+**Mode 2, later.** Same pipeline, plus an in-process VST3. Open the plugin editor in its own window when the plugin provides one. Send that plugin’s audio to the talkbox driver. A plugin that makes sound is still a success if it has no editor.
 
 There is no built-in synthesizer. Do not add one.
 
@@ -53,15 +53,16 @@ Do not reflash that sketch. Line 31 has a stray `a` before the comment on `BTN_P
 - `src/host/SerialPort` — Windows COM and Linux tty, 115200 8N1, DTR asserted on open and cleared on `close()`. A read timeout is not a disconnect.
 - `src/host/MidiDevices` — WinMM input and output, or one ALSA client `Talkbox` with ports Talkbox, Keyboard, and Merged. A second client `Talkbox In` subscribes to the chosen keyboard. Not part of `talkbox-core`.
 - `talkbox` — `tools/bridge`. Console process that opens serial, optional keyboard, and MIDI out. Ctrl+C panics.
-- `talkbox-ui` — JUCE window over that same session. Device choices, channel and port routing, panic, live stick and wheel values, and a saved colour theme. It does not connect devices on launch. JUCE is not linked into `talkbox-core`. The first configure fetches JUCE.
+- `InstrumentQueue` — bounded queue for the in-process instrument. Controllers are dropped before note-offs when it is full. Panic is marked critical.
+- `talkbox-ui` — JUCE window over that same session. Live, Devices, Routing, and Instrument are tabs; the icon on a tab opens that panel in its own window. Device choices, channel and port routing, panic, live stick and wheel values, a saved colour theme, one VST3, and a system audio output. The gear opens settings: theme, which tab opens next time, and shortcuts. Shortcuts start unset and are saved with the other settings. A plugin editor opens in its own window. A plugin with no editor shows its parameters in that same kind of window when it has any. Closing the editor window leaves the instrument playing. Panic stays on the main window. The plugin hears the merged stream after channel force, including when that port is unpublished. It does not connect devices, open audio, or load a plugin on launch. JUCE is not linked into `talkbox-core`. The first configure fetches JUCE. Windows audio is WASAPI shared. Linux audio is ALSA, which is how PipeWire is reached. ASIO and JACK are not required.
 
 `tests/data/sample_session.bin` is synthetic, not a recording. `talkbox-tests` does not open a device. `talkbox-host-tests` opens names that are not devices. The suite was compiled and passed with MSVC on Windows. The ALSA code has not been compiled on Linux Mint yet. First thing on Mint: install `libasound2-dev`, the README build, then `ctest`. Do not claim the talkbox or a keyboard was tested.
 
 ## What to build next
 
-Mode 2: VST3 scan/load, the same routed MIDI in, audio out to the talkbox driver, editor when the plugin allows it. Add those controls to `talkbox-ui`.
+Mode 2 is in the window: scan and load one VST3, feed it the merged stream, play its audio to a chosen output, and open the editor in its own window when the plugin provides one. A missing editor still leaves the plugin playing.
 
-Keep new pure logic in `talkbox-core` and cover it with tests. Device code can be thin and platform-specific. Do not claim the hardware was tested.
+Not checked yet: a real VST3 on this machine, the talkbox speaker, and a Linux Mint build. First thing on Mint: install `libasound2-dev` and the GUI packages in the README, then the README build and `ctest`. Do not claim the talkbox, a keyboard, or a plugin was heard.
 
 ## Build
 

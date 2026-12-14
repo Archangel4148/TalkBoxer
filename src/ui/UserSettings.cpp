@@ -67,4 +67,61 @@ bool UserSettings::publishMerged() const { return file_->getBoolValue("publishMe
 
 void UserSettings::setPublishMerged(bool enabled) { write("publishMerged", enabled); }
 
+juce::String UserSettings::pluginFile() const { return file_->getValue("pluginFile"); }
+
+void UserSettings::setPluginFile(const juce::String& path) { write("pluginFile", path); }
+
+juce::String UserSettings::pluginFolder() const { return file_->getValue("pluginFolder"); }
+
+void UserSettings::setPluginFolder(const juce::String& path) { write("pluginFolder", path); }
+
+juce::String UserSettings::pluginState() const { return file_->getValue("pluginState"); }
+
+void UserSettings::setPluginState(const juce::String& encoded) { write("pluginState", encoded); }
+
+juce::String UserSettings::audioDevice() const { return file_->getValue("audioDevice"); }
+
+void UserSettings::setAudioDevice(const juce::String& name) { write("audioDevice", name); }
+
+int UserSettings::audioRate() const {
+    const int rate = file_->getIntValue("audioRate", 48000);
+    return rate >= 8000 && rate <= 384000 ? rate : 48000;
+}
+
+void UserSettings::setAudioRate(int rate) { write("audioRate", rate > 0 ? rate : 48000); }
+
+int UserSettings::audioBuffer() const {
+    const int samples = file_->getIntValue("audioBuffer", 256);
+    return samples >= 32 && samples <= 4096 ? samples : 256;
+}
+
+void UserSettings::setAudioBuffer(int samples) { write("audioBuffer", samples); }
+
+int UserSettings::audioChannel() const {
+    const int channel = file_->getIntValue("audioChannel", 0);
+    return channel >= 0 && channel < 64 ? channel : 0;
+}
+
+void UserSettings::setAudioChannel(int firstChannel) { write("audioChannel", firstChannel < 0 ? 0 : firstChannel); }
+
+int UserSettings::startupTab() const {
+    const int tab = file_->getIntValue("startupTab", 0);
+    return tab >= 0 && tab <= 4 ? tab : 0;
+}
+
+void UserSettings::setStartupTab(int tab) { write("startupTab", tab >= 0 && tab <= 4 ? tab : 0); }
+
+int UserSettings::lastTab() const {
+    const int tab = file_->getIntValue("lastTab", 0);
+    return tab >= 0 && tab <= 3 ? tab : 0;
+}
+
+void UserSettings::setLastTab(int tab) { write("lastTab", tab >= 0 && tab <= 3 ? tab : 0); }
+
+juce::String UserSettings::shortcut(const juce::String& action) const { return file_->getValue("bind." + action); }
+
+void UserSettings::setShortcut(const juce::String& action, const juce::String& description) {
+    write("bind." + action, description);
+}
+
 }  // namespace talkbox::ui

@@ -4,6 +4,7 @@
 #include "SerialPort.hpp"
 
 #include "talkbox/Esp32Pump.hpp"
+#include "talkbox/InstrumentQueue.hpp"
 #include "talkbox/KeyboardFeed.hpp"
 
 #include <mutex>
@@ -63,7 +64,8 @@ private:
 
 struct BridgeController::Impl {
     // Declared in destruction order's reverse: pump stops first, while the
-    // session and the output are still alive.
+    // session, the output, and the instrument queue are still alive.
+    InstrumentQueue queue;
     AppSink sink;
     std::unique_ptr<MidiSession> session;
     std::unique_ptr<KeyboardFeed> feed;
@@ -80,6 +82,7 @@ struct BridgeController::Impl {
 
 BridgeController::BridgeController() : impl_(std::make_unique<Impl>()) {
     impl_->session = std::make_unique<MidiSession>(impl_->sink);
+    impl_->session->setInstrumentQueue(&impl_->queue);
 #ifndef _WIN32
     std::string error;
     std::shared_ptr<MidiOutPort> port = MidiOutPort::open("Talkbox", error);
@@ -219,5 +222,7 @@ void BridgeController::panic(InputSource source) { impl_->session->panic(source)
 void BridgeController::panicAll() { impl_->session->panicAll(); }
 
 SessionSnapshot BridgeController::snapshot() const { return impl_->session->snapshot(); }
+
+InstrumentQueue& BridgeController::instrumentQueue() { return impl_->queue; }
 
 }  // namespace talkbox::ui

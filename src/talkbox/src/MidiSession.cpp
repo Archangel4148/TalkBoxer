@@ -1,5 +1,7 @@
 #include "talkbox/MidiSession.hpp"
 
+#include "talkbox/InstrumentQueue.hpp"
+
 #include <optional>
 
 namespace talkbox {
@@ -8,6 +10,11 @@ MidiSession::MidiSession(MidiSink& sink) : sink_(sink) {
     parsed_.reserve(256);
     routed_.reserve(8);
     panicEvents_.reserve(64);
+}
+
+void MidiSession::setInstrumentQueue(InstrumentQueue* queue) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    queue_ = queue;
 }
 
 void MidiSession::setSettings(RouterSettings settings) {
@@ -114,9 +121,6 @@ void MidiSession::deliverLocked(InputSource source, const MidiEvent& event) {
     if (source == InputSource::Esp32) {
         noteTelemetryLocked(remapped);
     }
-    if (routed_.empty()) {
-        return;
-    }
 
     bool sent = false;
     for (const RoutedEvent& routed : routed_) {
@@ -124,7 +128,8 @@ void MidiSession::deliverLocked(InputSource source, const MidiEvent& event) {
             sent = true;
         }
     }
-    if (!sent) {
+    const bool queued = queue_ != nullptr && queue_->push(remapped, false);
+    if (!sent && !queued) {
         return;
     }
 
@@ -144,6 +149,9 @@ void MidiSession::sendPanicLocked(InputSource source) {
             routed.port = port;
             routed.source = source;
             sink_.send(routed);
+        }
+        if (queue_ != nullptr) {
+            queue_->push(event, true);
         }
     }
 }

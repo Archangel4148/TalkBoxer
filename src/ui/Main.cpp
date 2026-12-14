@@ -1,3 +1,4 @@
+#include "AppIcon.hpp"
 #include "MainComponent.hpp"
 
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -15,11 +16,12 @@ public:
         setContentOwned(new talkbox::ui::MainComponent(), true);
         setResizable(true, false);
         if (auto* limits = getConstrainer()) {
-            limits->setMinimumSize(1000, 820);
-            limits->setMaximumSize(1680, 1100);
+            limits->setMinimumSize(960, 700);
+            limits->setMaximumSize(1800, 1400);
         }
         centreWithSize(getWidth(), getHeight());
         setVisible(true);
+        talkbox::ui::applyAppIcon(*this);
     }
 
     void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }

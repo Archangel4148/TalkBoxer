@@ -1,5 +1,6 @@
 #pragma once
 
+#include "talkbox/InstrumentQueue.hpp"
 #include "talkbox/MidiSession.hpp"
 
 #include <memory>
@@ -60,6 +61,11 @@ public:
     void panic(InputSource source);
     void panicAll();
     SessionSnapshot snapshot() const;
+
+    // The mode 2 instrument reads this from the audio callback. The queue
+    // outlives the session. Merged events are pushed even when that port is
+    // unpublished on the cable.
+    InstrumentQueue& instrumentQueue();
 
 private:
     struct Impl;

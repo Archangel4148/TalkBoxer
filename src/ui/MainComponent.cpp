@@ -1,3 +1,4 @@
+#include "AppIcon.hpp"
 #include "MainComponent.hpp"
 
 namespace talkbox::ui {
@@ -135,10 +136,164 @@ juce::String signedOffset(int delta) {
     return juce::String(delta);
 }
 
+class PopoutContent : public juce::Component {
+public:
+    PopoutContent(SectionPanel& panel, juce::LookAndFeel* laf, const Palette& palette, std::function<void()> onDock)
+        : panel_(panel), onDock_(std::move(onDock)) {
+        setLookAndFeel(laf);
+        setPalette(palette);
+        addAndMakeVisible(panel_);
+        close_.onClick = [this] {
+            if (onDock_) {
+                onDock_();
+            }
+        };
+        addAndMakeVisible(close_);
+    }
+
+    ~PopoutContent() override { setLookAndFeel(nullptr); }
+
+    void setPalette(const Palette& palette) {
+        palette_ = palette;
+        close_.ink = palette_.text;
+        close_.hot = palette_.danger;
+        close_.hotText = palette_.dangerText;
+        repaint();
+    }
+
+    bool wantsDrag(juce::Point<float> position) const {
+        return position.y >= 0.0f && position.y < 44.0f && !close_.getBounds().contains(position.roundToInt());
+    }
+
+    void paint(juce::Graphics& g) override {
+        g.fillAll(palette_.background);
+        g.setColour(palette_.text);
+        g.setFont(uiFont(15.0f, true));
+        g.drawText(getName(), 16, 10, juce::jmax(0, getWidth() - 56), 24, juce::Justification::centredLeft, true);
+    }
+
+    void resized() override {
+        close_.setBounds(getWidth() - 40, 8, 28, 28);
+        panel_.setBounds(getLocalBounds().reduced(12, 0).withTrimmedTop(44).withTrimmedBottom(12));
+    }
+
+    SectionPanel& panel_;
+    std::function<void()> onDock_;
+    Palette palette_{};
+
+    struct CloseButton : juce::Button {
+        CloseButton() : juce::Button("Dock") {}
+        void paintButton(juce::Graphics& g, bool highlighted, bool down) override {
+            if (highlighted || down) {
+                g.setColour(down ? hot : ink.withAlpha(0.08f));
+                g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(2.0f), 6.0f);
+            }
+            g.setColour(highlighted ? hotText : ink.withAlpha(0.8f));
+            const float cx = static_cast<float>(getWidth()) * 0.5f;
+            const float cy = static_cast<float>(getHeight()) * 0.5f;
+            g.drawLine(cx - 4.5f, cy - 4.5f, cx + 4.5f, cy + 4.5f, 1.4f);
+            g.drawLine(cx - 4.5f, cy + 4.5f, cx + 4.5f, cy - 4.5f, 1.4f);
+        }
+        juce::Colour ink{juce::Colours::white};
+        juce::Colour hot{juce::Colours::white};
+        juce::Colour hotText{juce::Colours::white};
+    } close_;
+};
+
+class PopoutWindow : public juce::DocumentWindow {
+public:
+    PopoutWindow(const juce::String& title,
+                 SectionPanel& panel,
+                 juce::LookAndFeel* laf,
+                 const Palette& palette,
+                 std::function<void()> onDock)
+        : juce::DocumentWindow(title, palette.background, 0), onDock_(std::move(onDock)) {
+        setUsingNativeTitleBar(false);
+        setTitleBarHeight(0);
+        setDropShadowEnabled(true);
+        auto* content = new PopoutContent(panel, laf, palette, [this] {
+            if (onDock_) {
+                onDock_();
+            }
+        });
+        content->setName(title);
+        setContentOwned(content, true);
+        setResizable(true, false);
+        if (auto* limits = getConstrainer()) {
+            limits->setMinimumSize(420, 360);
+            limits->setMaximumSize(1800, 1400);
+        }
+        setVisible(true);
+        applyAppIcon(*this);
+    }
+
+    void setPalette(const Palette& palette) {
+        setColour(juce::DocumentWindow::backgroundColourId, palette.background);
+        setColour(juce::ResizableWindow::backgroundColourId, palette.background);
+        if (auto* content = dynamic_cast<PopoutContent*>(getContentComponent())) {
+            content->setPalette(palette);
+        }
+    }
+
+    void closeButtonPressed() override {
+        if (onDock_) {
+            onDock_();
+        }
+    }
+
+    juce::Component::WindowControlKind findControlAtPoint(juce::Point<float> point) const override {
+        constexpr float edge = 6.0f;
+        const float width = static_cast<float>(getWidth());
+        const float height = static_cast<float>(getHeight());
+        const bool left = point.x < edge;
+        const bool right = point.x >= width - edge;
+        const bool top = point.y < edge;
+        const bool bottom = point.y >= height - edge;
+        if (top && left) {
+            return juce::Component::WindowControlKind::sizeTopLeft;
+        }
+        if (top && right) {
+            return juce::Component::WindowControlKind::sizeTopRight;
+        }
+        if (bottom && left) {
+            return juce::Component::WindowControlKind::sizeBottomLeft;
+        }
+        if (bottom && right) {
+            return juce::Component::WindowControlKind::sizeBottomRight;
+        }
+        if (top) {
+            return juce::Component::WindowControlKind::sizeTop;
+        }
+        if (bottom) {
+            return juce::Component::WindowControlKind::sizeBottom;
+        }
+        if (left) {
+            return juce::Component::WindowControlKind::sizeLeft;
+        }
+        if (right) {
+            return juce::Component::WindowControlKind::sizeRight;
+        }
+        if (auto* content = dynamic_cast<PopoutContent*>(getContentComponent())) {
+            if (content->wantsDrag(content->getLocalPoint(this, point))) {
+                return juce::Component::WindowControlKind::caption;
+            }
+        }
+        return juce::Component::WindowControlKind::client;
+    }
+
+private:
+    std::function<void()> onDock_;
+};
+
 }  // namespace
+
+struct PoppedPanel {
+    std::unique_ptr<PopoutWindow> window;
+};
 
 MainComponent::MainComponent()
     : palette_(paletteById(settings_.themeId())),
+      host_(controller_.instrumentQueue()),
       serialRow_("Talkbox"),
       keyboardRow_("Keyboard"),
       outputRow_("MIDI output"),
@@ -147,30 +302,32 @@ MainComponent::MainComponent()
       keyboardChannelLabel_({}, "Keyboard channel"),
       publishTalkbox_("Publish talkbox"),
       publishKeyboard_("Publish keyboard"),
-      publishMerged_("Publish merged") {
+      publishMerged_("Publish merged"),
+      pluginLabel_({}, "Plugin"),
+      audioLabel_({}, "Audio"),
+      settingsPage_(settings_) {
     laf_.setPalette(palette_);
     setLookAndFeel(&laf_);
     setOpaque(true);
     setWantsKeyboardFocus(true);
 
     title_.setText("TalkBoxer", juce::dontSendNotification);
-    subtitle_.setText("MIDI controller", juce::dontSendNotification);
+    subtitle_.setText("Controller and instrument", juce::dontSendNotification);
     liveTitle_.setText("Live", juce::dontSendNotification);
     devicesTitle_.setText("Devices", juce::dontSendNotification);
     routingTitle_.setText("Routing", juce::dontSendNotification);
-    appearanceTitle_.setText("Appearance", juce::dontSendNotification);
-    appearanceHint_.setText("Choose a palette. It is saved on this computer.");
+    instrumentTitle_.setText("Instrument", juce::dontSendNotification);
+    editorTitle_.setText("Instrument", juce::dontSendNotification);
+    instrumentStatus_.setText({}, juce::dontSendNotification);
+    deviceHint_.setVisible(false);
+    routingHint_.setVisible(false);
+    liveHint_.setVisible(false);
 #ifdef _WIN32
-    deviceHint_.setText("The cable carries one stream. Merged is the stick, the wheel, and the keyboard together.");
     outputRow_.setPlaceholder("Select a cable");
     cable_.setItems({"Merged", "Talkbox", "Keyboard"});
 #else
-    deviceHint_.setText("Other programs connect to the ALSA ports Talkbox, Keyboard, and Merged.");
     outputRow_.setShowsCombo(false);
 #endif
-    routingHint_.setText(
-        "New messages use these channels. Notes already held keep the channel they were sent on. "
-        "Panic still goes out if a port is turned off.");
     serialRow_.setPlaceholder("Select a port");
     keyboardRow_.setPlaceholder("Select a keyboard");
 
@@ -178,9 +335,27 @@ MainComponent::MainComponent()
     panicTalkbox_.setButtonText("Panic talkbox");
     panicKeyboard_.setButtonText("Panic keyboard");
     panicAll_.setButtonText("Panic all");
+    folderButton_.setButtonText("Folder");
+    scanButton_.setButtonText("Scan");
+    pluginButton_.setButtonText("Load");
+    audioButton_.setButtonText("Enable");
+    pluginCombo_.setTextWhenNothingSelected("Select a VST3");
+    audioDevice_.setTextWhenNothingSelected("Select an output");
     settingsButton_.onClick = [this] {
-        settingsOpen_ = !settingsOpen_;
+        page_ = page_ == Page::Appearance ? Page::Main : Page::Appearance;
         applyPage();
+    };
+    host_.onScanFinished = [this] {
+        refillPlugins();
+        sync();
+    };
+    host_.onEditorChanged = [this] {
+        selectedTab_ = 3;
+        tabs_.setSelected(3);
+        applyPage();
+        if (popped_[3] != nullptr && popped_[3]->window != nullptr) {
+            popped_[3]->window->toFront(true);
+        }
     };
     caption_.setMouseCursor(juce::MouseCursor::PointingHandCursor);
     caption_.onMinimise = [this] {
@@ -200,17 +375,25 @@ MainComponent::MainComponent()
         }
     };
     setRole(refreshButton_, "Refresh", "quiet");
+    setRole(folderButton_, "Folder", "quiet");
+    setRole(scanButton_, "Scan", "quiet");
+    setRole(pluginButton_, "Load", "primary");
+    setRole(editorButton_, "Show editor", "quiet");
+    editorButton_.setVisible(false);
+    setRole(audioButton_, "Enable", "primary");
     setRole(panicTalkbox_, "Panic talkbox", "quiet");
     setRole(panicKeyboard_, "Panic keyboard", "quiet");
     setRole(panicAll_, "Panic all", "danger");
-    for (juce::TextButton* button : {&refreshButton_, &panicTalkbox_, &panicKeyboard_, &panicAll_}) {
+    for (juce::TextButton* button : {&refreshButton_, &folderButton_, &scanButton_, &pluginButton_, &editorButton_,
+                                     &audioButton_, &panicTalkbox_, &panicKeyboard_, &panicAll_}) {
         button->setMouseCursor(juce::MouseCursor::PointingHandCursor);
     }
     cable_.setMouseCursor(juce::MouseCursor::PointingHandCursor);
 
-    for (juce::Label* label : {&title_, &subtitle_, &liveTitle_, &devicesTitle_, &routingTitle_, &appearanceTitle_,
-                               &talkboxStatus_, &keyboardStatus_, &parserLabel_, &cableLabel_, &talkboxChannelLabel_,
-                               &keyboardChannelLabel_}) {
+    for (juce::Label* label : {&title_, &subtitle_, &liveTitle_, &devicesTitle_, &routingTitle_, &instrumentTitle_,
+                               &instrumentStatus_, &editorTitle_, &talkboxStatus_, &keyboardStatus_, &parserLabel_,
+                               &cableLabel_, &talkboxChannelLabel_, &keyboardChannelLabel_, &pluginLabel_,
+                               &audioLabel_}) {
         prepare(*label);
     }
 
@@ -227,57 +410,97 @@ MainComponent::MainComponent()
         bannerText_ = juce::String(controller_.outputStartupError());
     }
 
-    juce::Component* const children[] = {&title_,
-                                         &subtitle_,
-                                         &settingsButton_,
-                                         &caption_,
-                                         &liveTitle_,
-                                         &devicesTitle_,
-                                         &routingTitle_,
-                                         &pitch_,
-                                         &wheel_,
-                                         &talkboxStatus_,
-                                         &keyboardStatus_,
-                                         &parserLabel_,
-                                         &liveHint_,
-                                         &refreshButton_,
-                                         &serialRow_,
-                                         &keyboardRow_,
-                                         &outputRow_,
-                                         &cableLabel_,
-                                         &cable_,
-                                         &deviceHint_,
-                                         &talkboxChannelLabel_,
-                                         &keyboardChannelLabel_,
-                                         &talkboxChannel_,
-                                         &keyboardChannel_,
-                                         &publishTalkbox_,
-                                         &publishKeyboard_,
-                                         &publishMerged_,
-                                         &routingHint_,
-                                         &panicTalkbox_,
-                                         &panicKeyboard_,
-                                         &panicAll_,
-                                         &appearanceTitle_,
-                                         &appearanceHint_};
-    for (juce::Component* child : children) {
+    juce::Component* const chrome[] = {&title_,
+                                       &subtitle_,
+                                       &settingsButton_,
+                                       &caption_,
+                                       &tabs_,
+                                       &panicTalkbox_,
+                                       &panicKeyboard_,
+                                       &panicAll_};
+    for (juce::Component* child : chrome) {
         addAndMakeVisible(child);
     }
 
-    for (const Palette& preview : palettes()) {
-        auto card = std::make_unique<ThemeCard>(preview, palette_);
-        const juce::String id(preview.id);
-        card->onClick = [this, id] { selectTheme(paletteById(id)); };
-        addAndMakeVisible(*card);
-        themeCards_.push_back(std::move(card));
+    juce::Component* const liveChildren[] = {&pitch_, &wheel_, &talkboxStatus_, &keyboardStatus_, &parserLabel_, &liveHint_};
+    juce::Component* const deviceChildren[] = {&refreshButton_, &serialRow_, &keyboardRow_, &outputRow_, &cableLabel_,
+                                               &cable_, &deviceHint_};
+    juce::Component* const routingChildren[] = {&talkboxChannelLabel_, &talkboxChannel_, &keyboardChannelLabel_,
+                                                &keyboardChannel_, &publishTalkbox_, &publishKeyboard_, &publishMerged_,
+                                                &routingHint_};
+    juce::Component* const instrumentChildren[] = {&pluginLabel_, &instrumentStatus_, &pluginCombo_, &folderButton_,
+                                                   &scanButton_, &pluginButton_, &editorButton_, &audioLabel_,
+                                                   &audioDevice_, &sampleRate_, &bufferSize_, &channelPair_,
+                                                   &audioButton_, &host_};
+    auto adopt = [](SectionPanel& panel, juce::Component* const* children, int count) {
+        for (int i = 0; i < count; ++i) {
+            panel.addAndMakeVisible(children[i]);
+        }
+    };
+    adopt(panels_[0], liveChildren, 6);
+    adopt(panels_[1], deviceChildren, 7);
+    adopt(panels_[2], routingChildren, 8);
+    adopt(panels_[3], instrumentChildren, 14);
+    panels_[0].setLayOut([this](juce::Rectangle<int> area) { layoutLive(area); });
+    panels_[1].setLayOut([this](juce::Rectangle<int> area) { layoutDevices(area); });
+    panels_[2].setLayOut([this](juce::Rectangle<int> area) { layoutRouting(area); });
+    panels_[3].setLayOut([this](juce::Rectangle<int> area) { layoutInstrument(area); });
+    for (auto& panel : panels_) {
+        panel.setPalette(palette_);
+        addAndMakeVisible(panel);
+    }
+    tabs_.setPalette(palette_);
+    tabs_.setTabs({"Live", "Devices", "Routing", "Instrument"});
+    tabs_.onSelect = [this](int index) { selectTab(index, true); };
+    tabs_.onTogglePopout = [this](int index) {
+        if (popped_[static_cast<std::size_t>(index)] != nullptr) {
+            dock(index);
+        } else {
+            popOut(index);
+        }
+    };
+
+    settingsPage_.onTheme = [this](const juce::String& id) { selectTheme(paletteById(id)); };
+    settingsPage_.onListen = [this] { grabKeyboardFocus(); };
+    settingsViewport_.setViewedComponent(&settingsPage_, false);
+    settingsViewport_.setScrollBarsShown(true, false);
+    settingsViewport_.setOpaque(false);
+    addAndMakeVisible(settingsViewport_);
+    {
+        const int mode = settings_.startupTab();
+        const int initial = mode >= 4 ? settings_.lastTab() : mode;
+        selectedTab_ = juce::jlimit(0, 3, initial);
+        tabs_.setSelected(selectedTab_);
     }
 
     refreshDevices();
+    refillPlugins();
+    refillAudio(false);
     selectNamed(serialRow_.combo, settings_.serial());
     selectNamed(keyboardRow_.combo, settings_.keyboard());
     selectNamed(outputRow_.combo, settings_.output());
 
-    refreshButton_.onClick = [this] { refreshDevices(); };
+    refreshButton_.onClick = [this] {
+        refreshDevices();
+        refillAudio(true);
+    };
+    folderButton_.onClick = [this] { chooseFolder(); };
+    scanButton_.onClick = [this] { scanPlugins(); };
+    pluginButton_.onClick = [this] { togglePlugin(); };
+    editorButton_.onClick = [this] { host_.toggleEditor(); };
+    audioButton_.onClick = [this] { toggleAudio(); };
+    pluginCombo_.onChange = [this] {
+        if (!host_.loaded()) {
+            settings_.setPluginFile(selectedPlugin().description.fileOrIdentifier);
+        }
+    };
+    audioDevice_.onChange = [this] {
+        settings_.setAudioDevice(audioDevice_.getText());
+        refillAudio(true);
+    };
+    sampleRate_.onChange = [this] { settings_.setAudioRate(sampleRate_.getText().getIntValue()); };
+    bufferSize_.onChange = [this] { settings_.setAudioBuffer(bufferSize_.getText().getIntValue()); };
+    channelPair_.onChange = [this] { settings_.setAudioChannel((channelPair_.getSelectedId() - 1) * 2); };
     serialRow_.action.onClick = [this] { toggleSerial(); };
     keyboardRow_.action.onClick = [this] { toggleKeyboard(); };
     outputRow_.action.onClick = [this] { toggleOutput(); };
@@ -301,26 +524,25 @@ MainComponent::MainComponent()
     panicAll_.onClick = [this] { controller_.panicAll(); };
 
     selectTheme(palette_);
-    setSize(1120, 900);
+    setSize(1080, 760);
     applyPage();
     startTimerHz(30);
 }
 
 MainComponent::~MainComponent() {
     stopTimer();
+    host_.disableOutput();
+    rememberPluginState();
+    for (auto& popped : popped_) {
+        popped.reset();
+    }
     setLookAndFeel(nullptr);
 }
 
 void MainComponent::paint(juce::Graphics& g) {
     g.fillAll(palette_.background);
-    if (!headerMark_.isEmpty()) {
-        const auto mark = headerMark_.toFloat();
-        g.setColour(palette_.accent);
-        g.fillRoundedRectangle(mark, 9.0f);
-        g.setColour(palette_.accentText);
-        const float x = mark.getCentreX();
-        g.fillEllipse(x - 3.5f, mark.getY() + 7.0f, 7.0f, 7.0f);
-        g.drawLine(x, mark.getY() + 14.0f, x, mark.getBottom() - 7.0f, 2.0f);
+    if (!headerMark_.isEmpty() && appIcon().isValid()) {
+        g.drawImage(appIcon(), headerMark_.toFloat(), juce::RectanglePlacement::centred);
     }
     if (!bannerText_.isEmpty() && !bannerBounds_.isEmpty()) {
         g.setColour(palette_.warn.withAlpha(0.18f));
@@ -329,30 +551,25 @@ void MainComponent::paint(juce::Graphics& g) {
         g.setFont(uiFont(13.5f, false));
         g.drawFittedText(bannerText_, bannerBounds_.reduced(14, 6), juce::Justification::centredLeft, 2);
     }
-    if (settingsOpen_) {
+    if (page_ == Page::Appearance || placeholderBounds_.isEmpty()) {
         return;
     }
-    paintCard(g, liveBounds_);
-    paintCard(g, devicesBounds_);
-    paintCard(g, routingBounds_);
-}
-
-void MainComponent::paintCard(juce::Graphics& g, juce::Rectangle<int> bounds) const {
-    if (bounds.isEmpty()) {
-        return;
-    }
-    const auto card = bounds.toFloat();
-    g.setColour(palette_.surface);
-    g.fillRoundedRectangle(card, 16.0f);
-    g.setColour(palette_.stroke);
-    g.drawRoundedRectangle(card.reduced(0.5f), 16.0f, 1.0f);
+    g.setColour(palette_.muted);
+    g.setFont(uiFont(14.0f, false));
+    const juce::String name = selectedTab_ >= 0 && selectedTab_ < 4
+                                  ? juce::String(std::array<const char*, 4>{"Live", "Devices", "Routing", "Instrument"}[static_cast<std::size_t>(selectedTab_)])
+                                  : juce::String();
+    g.drawFittedText(name + " is open.",
+                     placeholderBounds_,
+                     juce::Justification::centred,
+                     3);
 }
 
 void MainComponent::resized() {
     auto area = getLocalBounds().reduced(24, 0).withTrimmedTop(10).withTrimmedBottom(18);
     auto header = area.removeFromTop(40);
-    headerMark_ = {header.getX(), header.getCentreY() - 13, 26, 26};
-    header.removeFromLeft(34);
+    headerMark_ = {header.getX(), header.getCentreY() - 16, 32, 32};
+    header.removeFromLeft(40);
     caption_.setBounds(header.removeFromRight(120).withSizeKeepingCentre(120, 28));
     header.removeFromRight(4);
     settingsButton_.setBounds(header.removeFromRight(32).withSizeKeepingCentre(32, 32));
@@ -367,20 +584,22 @@ void MainComponent::resized() {
         area.removeFromTop(12);
     }
 
-    if (settingsOpen_) {
-        appearanceTitle_.setBounds(area.removeFromTop(32));
-        appearanceHint_.setBounds(area.removeFromTop(24));
-        area.removeFromTop(20);
-        const int columns = static_cast<int>(themeCards_.size());
-        const int gap = 12;
-        const int cardW = columns > 0 ? (area.getWidth() - gap * (columns - 1)) / columns : 0;
-        const int cardH = juce::jmin(180, area.getHeight());
-        for (int i = 0; i < columns; ++i) {
-            themeCards_[static_cast<std::size_t>(i)]->setBounds(area.getX() + i * (cardW + gap), area.getY(), cardW, cardH);
+    if (page_ == Page::Appearance) {
+        placeholderBounds_ = {};
+        for (auto& panel : panels_) {
+            if (panel.getParentComponent() == this) {
+                panel.setVisible(false);
+            }
         }
+        settingsViewport_.setBounds(area);
+        const int needed = settingsPage_.preferredHeight();
+        const int bar = needed > area.getHeight() ? settingsViewport_.getScrollBarThickness() : 0;
+        settingsPage_.setSize(juce::jmax(0, area.getWidth() - bar), needed);
         return;
     }
 
+    tabs_.setBounds(area.removeFromTop(40));
+    area.removeFromTop(12);
     auto panic = area.removeFromBottom(40);
     area.removeFromBottom(16);
     panicAll_.setBounds(panic.removeFromRight(148));
@@ -389,42 +608,46 @@ void MainComponent::resized() {
     panic.removeFromRight(8);
     panicTalkbox_.setBounds(panic.removeFromRight(158));
 
-    const int liveH = juce::jlimit(268, 320, area.getHeight() * 2 / 5);
-    liveBounds_ = area.removeFromTop(liveH);
-    area.removeFromTop(16);
-    devicesBounds_ = area.removeFromLeft(juce::roundToInt(static_cast<float>(area.getWidth()) * 0.58f));
-    area.removeFromLeft(16);
-    routingBounds_ = area;
-
-    layoutLive(liveBounds_.reduced(20));
-    layoutDevices(devicesBounds_.reduced(20));
-    layoutRouting(routingBounds_.reduced(20));
+    const bool popped = selectedTab_ >= 0 && popped_[static_cast<std::size_t>(selectedTab_)] != nullptr;
+    placeholderBounds_ = popped ? area : juce::Rectangle<int>{};
+    for (int i = 0; i < 4; ++i) {
+        auto& panel = panels_[static_cast<std::size_t>(i)];
+        if (panel.getParentComponent() != this) {
+            continue;
+        }
+        const bool show = !popped && i == selectedTab_;
+        panel.setVisible(show);
+        if (show) {
+            const bool unchanged = panel.getBounds() == area;
+            panel.setBounds(area);
+            if (unchanged) {
+                panel.resized();
+            }
+        }
+    }
 }
 
 void MainComponent::layoutLive(juce::Rectangle<int> area) {
-    liveTitle_.setBounds(area.removeFromTop(24));
-    area.removeFromTop(6);
-    auto footer = area.removeFromBottom(58);
-    area.removeFromBottom(8);
-    auto left = area.removeFromLeft(area.getWidth() / 2);
+    auto meters = area.removeFromTop(juce::jmin(area.getHeight(), 132));
+    auto left = meters.removeFromLeft(meters.getWidth() / 2);
     left.removeFromRight(10);
-    area.removeFromLeft(10);
+    meters.removeFromLeft(10);
     pitch_.setBounds(left);
-    wheel_.setBounds(area);
+    wheel_.setBounds(meters);
 
+    area.removeFromTop(16);
+    auto footer = area.removeFromTop(juce::jmin(58, area.getHeight()));
     auto status = footer.removeFromTop(18);
     talkboxStatus_.setBounds(status.removeFromLeft(status.getWidth() / 2));
     keyboardStatus_.setBounds(status);
     footer.removeFromTop(2);
     parserLabel_.setBounds(footer.removeFromTop(18));
-    liveHint_.setBounds(footer);
 }
 
 void MainComponent::layoutDevices(juce::Rectangle<int> area) {
-    auto header = area.removeFromTop(28);
+    auto header = area.removeFromTop(32);
     refreshButton_.setBounds(header.removeFromRight(104).withSizeKeepingCentre(104, 28));
-    devicesTitle_.setBounds(header);
-    area.removeFromTop(12);
+    area.removeFromTop(8);
     serialRow_.setBounds(area.removeFromTop(60));
     area.removeFromTop(10);
     keyboardRow_.setBounds(area.removeFromTop(60));
@@ -436,13 +659,9 @@ void MainComponent::layoutDevices(juce::Rectangle<int> area) {
     area.removeFromTop(6);
     cable_.setBounds(area.removeFromTop(36).withTrimmedRight(126));
 #endif
-    area.removeFromTop(10);
-    deviceHint_.setBounds(area);
 }
 
 void MainComponent::layoutRouting(juce::Rectangle<int> area) {
-    routingTitle_.setBounds(area.removeFromTop(28));
-    area.removeFromTop(12);
     talkboxChannelLabel_.setBounds(area.removeFromTop(18));
     area.removeFromTop(4);
     talkboxChannel_.setBounds(area.removeFromTop(34));
@@ -456,17 +675,74 @@ void MainComponent::layoutRouting(juce::Rectangle<int> area) {
     publishKeyboard_.setBounds(area.removeFromTop(28));
     area.removeFromTop(4);
     publishMerged_.setBounds(area.removeFromTop(28));
-    area.removeFromTop(10);
-    routingHint_.setBounds(area);
 }
 
-bool MainComponent::keyPressed(const juce::KeyPress& key) {
-    if (settingsOpen_ && key == juce::KeyPress::escapeKey) {
-        settingsOpen_ = false;
+void MainComponent::layoutInstrument(juce::Rectangle<int> area) {
+    pluginLabel_.setBounds(area.removeFromTop(18));
+    area.removeFromTop(6);
+    auto plugins = area.removeFromTop(36);
+    pluginButton_.setBounds(plugins.removeFromRight(104));
+    plugins.removeFromRight(8);
+    if (host_.loaded() && host_.hasEditor()) {
+        editorButton_.setVisible(true);
+        editorButton_.setBounds(plugins.removeFromRight(124));
+        plugins.removeFromRight(8);
+    } else {
+        editorButton_.setVisible(false);
+        editorButton_.setBounds({});
+    }
+    scanButton_.setBounds(plugins.removeFromRight(84));
+    plugins.removeFromRight(8);
+    folderButton_.setBounds(plugins.removeFromRight(84));
+    plugins.removeFromRight(8);
+    pluginCombo_.setBounds(plugins);
+    area.removeFromTop(16);
+    audioLabel_.setBounds(area.removeFromTop(18));
+    area.removeFromTop(6);
+    auto audio = area.removeFromTop(36);
+    audioButton_.setBounds(audio.removeFromRight(104));
+    audio.removeFromRight(8);
+    if (outputChannels_ > 2) {
+        channelPair_.setVisible(true);
+        channelPair_.setBounds(audio.removeFromRight(96));
+        audio.removeFromRight(8);
+    } else {
+        channelPair_.setVisible(false);
+        channelPair_.setBounds({});
+    }
+    bufferSize_.setBounds(audio.removeFromRight(88));
+    audio.removeFromRight(8);
+    sampleRate_.setBounds(audio.removeFromRight(96));
+    audio.removeFromRight(8);
+    audioDevice_.setBounds(audio);
+    area.removeFromTop(8);
+    instrumentStatus_.setBounds(area.removeFromTop(22));
+    host_.setVisible(false);
+    host_.setBounds({});
+}
+
+bool MainComponent::keyPressed(const juce::KeyPress& key) { return handleShortcutKey(key); }
+
+bool MainComponent::keyPressed(const juce::KeyPress& key, juce::Component*) { return handleShortcutKey(key); }
+
+bool MainComponent::handleShortcutKey(const juce::KeyPress& key) {
+    if (settingsPage_.takeCaptureKey(key)) {
+        return true;
+    }
+    if (page_ != Page::Main && key == juce::KeyPress::escapeKey) {
+        page_ = Page::Main;
         applyPage();
         return true;
     }
-    return false;
+    if (popupOpen()) {
+        return false;
+    }
+    const juce::String action = settingsPage_.commandFor(key);
+    if (action.isEmpty()) {
+        return false;
+    }
+    runCommand(action);
+    return true;
 }
 
 void MainComponent::parentHierarchyChanged() { colourWindow(); }
@@ -482,47 +758,24 @@ void MainComponent::timerCallback() {
 }
 
 void MainComponent::applyPage() {
-    const bool main = !settingsOpen_;
-    for (juce::Component* child : {static_cast<juce::Component*>(&liveTitle_),
-                                   static_cast<juce::Component*>(&devicesTitle_),
-                                   static_cast<juce::Component*>(&routingTitle_),
-                                   static_cast<juce::Component*>(&pitch_),
-                                   static_cast<juce::Component*>(&wheel_),
-                                   static_cast<juce::Component*>(&talkboxStatus_),
-                                   static_cast<juce::Component*>(&keyboardStatus_),
-                                   static_cast<juce::Component*>(&parserLabel_),
-                                   static_cast<juce::Component*>(&liveHint_),
-                                   static_cast<juce::Component*>(&refreshButton_),
-                                   static_cast<juce::Component*>(&serialRow_),
-                                   static_cast<juce::Component*>(&keyboardRow_),
-                                   static_cast<juce::Component*>(&outputRow_),
-                                   static_cast<juce::Component*>(&talkboxChannelLabel_),
-                                   static_cast<juce::Component*>(&keyboardChannelLabel_),
-                                   static_cast<juce::Component*>(&talkboxChannel_),
-                                   static_cast<juce::Component*>(&keyboardChannel_),
-                                   static_cast<juce::Component*>(&publishTalkbox_),
-                                   static_cast<juce::Component*>(&publishKeyboard_),
-                                   static_cast<juce::Component*>(&publishMerged_),
-                                   static_cast<juce::Component*>(&routingHint_),
-                                   static_cast<juce::Component*>(&panicTalkbox_),
-                                   static_cast<juce::Component*>(&panicKeyboard_),
-                                   static_cast<juce::Component*>(&panicAll_),
-                                   static_cast<juce::Component*>(&deviceHint_)}) {
-        child->setVisible(main);
-    }
+    const bool main = page_ == Page::Main;
+    tabs_.setVisible(main);
+    panicTalkbox_.setVisible(main);
+    panicKeyboard_.setVisible(main);
+    panicAll_.setVisible(main);
 #ifdef _WIN32
-    cableLabel_.setVisible(main);
-    cable_.setVisible(main);
+    cableLabel_.setVisible(true);
+    cable_.setVisible(true);
 #else
     cableLabel_.setVisible(false);
     cable_.setVisible(false);
 #endif
-    appearanceTitle_.setVisible(!main);
-    appearanceHint_.setVisible(!main);
-    for (const auto& card : themeCards_) {
-        card->setVisible(!main);
+    const bool appearance = page_ == Page::Appearance;
+    settingsViewport_.setVisible(appearance);
+    if (!appearance) {
+        settingsPage_.cancelListen();
     }
-    settingsButton_.setActive(!main);
+    settingsButton_.setActive(appearance);
     resized();
     repaint();
 }
@@ -533,11 +786,11 @@ void MainComponent::applyFonts() {
     subtitle_.setFont(uiFont(12.0f, false));
     settingsButton_.setPalette(palette_);
     subtitle_.setColour(juce::Label::textColourId, palette_.muted);
-    for (juce::Label* label : {&liveTitle_, &devicesTitle_, &routingTitle_, &appearanceTitle_}) {
+    for (juce::Label* label : {&liveTitle_, &devicesTitle_, &routingTitle_, &instrumentTitle_, &editorTitle_}) {
         label->setFont(uiFont(16.0f, true));
         label->setColour(juce::Label::textColourId, palette_.text);
     }
-    for (juce::Label* label : {&talkboxStatus_, &keyboardStatus_, &parserLabel_}) {
+    for (juce::Label* label : {&talkboxStatus_, &keyboardStatus_, &parserLabel_, &instrumentStatus_}) {
         label->setFont(uiFont(12.5f, false));
     }
     for (juce::Label* label : {&cableLabel_, &talkboxChannelLabel_, &keyboardChannelLabel_}) {
@@ -547,14 +800,22 @@ void MainComponent::applyFonts() {
     serialRow_.applyFonts(uiFont(13.0f, true), uiFont(12.0f, false), palette_.text);
     keyboardRow_.applyFonts(uiFont(13.0f, true), uiFont(12.0f, false), palette_.text);
     outputRow_.applyFonts(uiFont(13.0f, true), uiFont(12.0f, false), palette_.text);
+    for (juce::Label* label : {&pluginLabel_, &audioLabel_}) {
+        label->setFont(uiFont(13.0f, true));
+        label->setColour(juce::Label::textColourId, palette_.text);
+    }
     deviceHint_.setAppearance(uiFont(12.5f, false), palette_.muted);
     routingHint_.setAppearance(uiFont(12.5f, false), palette_.muted);
     liveHint_.setAppearance(uiFont(12.5f, false), palette_.warn);
-    appearanceHint_.setAppearance(uiFont(13.0f, false), palette_.muted);
+    settingsPage_.setPalette(palette_);
     pitch_.setPalette(palette_);
     wheel_.setPalette(palette_);
     cable_.setPalette(palette_);
     caption_.setPalette(palette_);
+    tabs_.setPalette(palette_);
+    for (auto& panel : panels_) {
+        panel.setPalette(palette_);
+    }
 }
 
 bool MainComponent::wantsWindowDrag(juce::Point<float> positionInContent) const {
@@ -573,12 +834,13 @@ void MainComponent::selectTheme(const Palette& palette) {
     laf_.setPalette(palette_);
     sendLookAndFeelChange();
     applyFonts();
-    for (const auto& card : themeCards_) {
-        card->setChrome(palette_);
-        card->setChosen(card->paletteId() == palette_.id);
-    }
     settings_.setThemeId(palette_.id);
     colourWindow();
+    for (auto& popped : popped_) {
+        if (popped != nullptr && popped->window != nullptr) {
+            popped->window->setPalette(palette_);
+        }
+    }
     sync();
     repaint();
 }
@@ -614,7 +876,9 @@ void MainComponent::refreshDevices() {
 
 bool MainComponent::popupOpen() const {
     return serialRow_.combo.isPopupActive() || keyboardRow_.combo.isPopupActive() || outputRow_.combo.isPopupActive()
-           || talkboxChannel_.isPopupActive() || keyboardChannel_.isPopupActive();
+           || talkboxChannel_.isPopupActive() || keyboardChannel_.isPopupActive() || pluginCombo_.isPopupActive()
+           || audioDevice_.isPopupActive() || sampleRate_.isPopupActive() || bufferSize_.isPopupActive()
+           || channelPair_.isPopupActive();
 }
 
 void MainComponent::sync() {
@@ -649,7 +913,7 @@ void MainComponent::sync() {
     keyboardStatus_.setColour(juce::Label::textColourId, keyboard.second);
 
     if (!snap.hasPitchBend) {
-        pitch_.setReading("Pitch bend", "Stick", "Waiting", "Center is 8192", 0.0f, true, false);
+        pitch_.setReading("Pitch bend", "Stick", "Waiting", {}, 0.0f, true, false);
     } else {
         const int delta = snap.pitchBend - 8192;
         juce::String detail = delta == 0 ? juce::String("Center") : juce::String(snap.pitchBend);
@@ -657,7 +921,7 @@ void MainComponent::sync() {
         pitch_.setReading("Pitch bend", "Stick", signedOffset(delta), detail, static_cast<float>(delta) / 8192.0f, true, true);
     }
     if (!snap.hasModWheel) {
-        wheel_.setReading("Mod wheel", "Wheel", "Waiting", "CC 1, 0 to 127", 0.0f, false, false);
+        wheel_.setReading("Mod wheel", "Wheel", "Waiting", {}, 0.0f, false, false);
     } else {
         wheel_.setReading("Mod wheel",
                           "Wheel",
@@ -671,7 +935,7 @@ void MainComponent::sync() {
     juce::String parser;
     juce::Colour parserColour = palette_.muted;
     if (!snap.esp32Connected && snap.parser.bytesSeen == 0 && !snap.hasPitchBend) {
-        parser = "The stick and wheel show up here once the talkbox is connected.";
+        parser = {};
     } else {
         parser << juce::String(static_cast<juce::int64>(snap.parser.messagesEmitted)) << " messages" << dot()
                << juce::String(static_cast<juce::int64>(snap.parser.bytesDropped)) << " dropped" << dot()
@@ -683,8 +947,56 @@ void MainComponent::sync() {
     parserLabel_.setText(parser, juce::dontSendNotification);
     parserLabel_.setColour(juce::Label::textColourId, parserColour);
 
-    const bool wantOutputHint = (controller_.serialOpen() || controller_.keyboardOpen()) && !controller_.outputOpen();
-    liveHint_.setText(wantOutputHint ? juce::String("Connect a MIDI output to send this to a synth.") : juce::String());
+    if (host_.scanning()) {
+        instrumentStatus_.setText("Scanning", juce::dontSendNotification);
+        instrumentStatus_.setColour(juce::Label::textColourId, palette_.muted);
+    } else if (host_.loaded() && host_.outputEnabled()) {
+        instrumentStatus_.setText(host_.loadedName() + dot() + "Playing through " + host_.outputDeviceName(),
+                                  juce::dontSendNotification);
+        instrumentStatus_.setColour(juce::Label::textColourId, palette_.ok);
+    } else if (host_.loaded()) {
+        juce::String status = host_.loadedName() + dot() + "Loaded";
+        if (!host_.hasEditor()) {
+            status += dot() + "No editor";
+        } else if (!host_.editorOpen()) {
+            status += dot() + "Editor closed";
+        } else if (!host_.hasCustomEditor()) {
+            status += dot() + "Parameters";
+        }
+        instrumentStatus_.setText(status, juce::dontSendNotification);
+        instrumentStatus_.setColour(juce::Label::textColourId, palette_.text);
+    } else if (pluginCombo_.getNumItems() == 0) {
+        juce::String status;
+        if (settings_.pluginFolder().isNotEmpty()) {
+            status = juce::File(settings_.pluginFolder()).getFileName();
+        }
+        instrumentStatus_.setText(status, juce::dontSendNotification);
+        instrumentStatus_.setColour(juce::Label::textColourId, palette_.muted);
+    } else {
+        instrumentStatus_.setText(juce::String(pluginCombo_.getNumItems()) + " plugins",
+                                  juce::dontSendNotification);
+        instrumentStatus_.setColour(juce::Label::textColourId, palette_.muted);
+    }
+    editorTitle_.setText(host_.loaded() ? host_.loadedName() : juce::String("Instrument"), juce::dontSendNotification);
+
+    const bool pluginBusy = host_.scanning();
+    pluginCombo_.setEnabled(!host_.loaded() && !pluginBusy);
+    scanButton_.setEnabled(!pluginBusy);
+    folderButton_.setEnabled(!pluginBusy);
+    setRole(scanButton_, pluginBusy ? "Scanning" : "Scan", "quiet");
+    setRole(pluginButton_, host_.loaded() ? "Unload" : "Load", host_.loaded() ? "quiet" : "primary");
+    pluginButton_.setEnabled(host_.loaded() || pluginCombo_.getSelectedId() > 0);
+    const bool showEditorButton = host_.loaded() && host_.hasEditor();
+    editorButton_.setVisible(showEditorButton);
+    if (showEditorButton) {
+        setRole(editorButton_, host_.editorOpen() ? "Hide editor" : "Show editor", "quiet");
+    }
+    setRole(audioButton_, host_.outputEnabled() ? "Disable" : "Enable", host_.outputEnabled() ? "quiet" : "primary");
+    audioButton_.setEnabled(host_.outputEnabled() || audioDevice_.getSelectedId() > 0);
+    audioDevice_.setEnabled(!host_.outputEnabled());
+    sampleRate_.setEnabled(!host_.outputEnabled());
+    bufferSize_.setEnabled(!host_.outputEnabled());
+    channelPair_.setEnabled(!host_.outputEnabled());
 
     auto bindRow = [](DeviceRow& row, bool open, const juce::String& live, const juce::String& idle, juce::Colour liveColour,
                       juce::Colour idleColour, const char* liveRole, const char* idleRole, const juce::String& liveText,
@@ -771,6 +1083,330 @@ void MainComponent::toggleKeyboard() {
             clearBanner();
         }
     }
+    sync();
+}
+
+PluginChoice MainComponent::selectedPlugin() const {
+    const int index = pluginCombo_.getSelectedItemIndex();
+    if (index >= 0 && index < static_cast<int>(host_.plugins().size())) {
+        return host_.plugins()[static_cast<std::size_t>(index)];
+    }
+    PluginChoice choice;
+    choice.name = pluginCombo_.getText();
+    choice.description.name = choice.name;
+    choice.description.fileOrIdentifier = settings_.pluginFile();
+    choice.described = false;
+    return choice;
+}
+
+void MainComponent::refillPlugins() {
+    const juce::String keep = host_.loaded() ? host_.loadedPath() : settings_.pluginFile();
+    pluginCombo_.clear(juce::dontSendNotification);
+    int id = 1;
+    juce::StringArray seen;
+    for (const PluginChoice& choice : host_.plugins()) {
+        juce::String label = choice.name.isNotEmpty() ? choice.name : juce::String("Plugin");
+        if (seen.contains(label)) {
+            const juce::String maker = choice.description.manufacturerName;
+            if (maker.isNotEmpty()) {
+                label += "  " + maker;
+            }
+        }
+        seen.add(choice.name);
+        pluginCombo_.addItem(label, id++);
+    }
+    if (!keep.isEmpty()) {
+        bool found = false;
+        const auto& plugins = host_.plugins();
+        for (int i = 0; i < static_cast<int>(plugins.size()); ++i) {
+            if (plugins[static_cast<std::size_t>(i)].description.fileOrIdentifier == keep) {
+                pluginCombo_.setSelectedId(i + 1, juce::dontSendNotification);
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            pluginCombo_.addItem(juce::File(keep).getFileNameWithoutExtension(), id);
+            pluginCombo_.setSelectedId(id, juce::dontSendNotification);
+        }
+    }
+}
+
+void MainComponent::refillAudio(bool probe) {
+    const juce::String device = audioDevice_.getText().isNotEmpty() ? audioDevice_.getText() : settings_.audioDevice();
+    const OutputChoices choices = host_.outputChoices(device, probe);
+    outputChannels_ = juce::jmax(1, choices.outputChannels);
+
+    juce::StringArray devices;
+    for (const auto& name : choices.devices) {
+        devices.add(name);
+    }
+    const juce::String previousDevice = audioDevice_.getText();
+    bool sameDevices = audioDevice_.getNumItems() == devices.size();
+    for (int i = 0; sameDevices && i < devices.size(); ++i) {
+        sameDevices = audioDevice_.getItemText(i) == devices[i];
+    }
+    if (!sameDevices) {
+        audioDevice_.clear(juce::dontSendNotification);
+        for (int i = 0; i < devices.size(); ++i) {
+            audioDevice_.addItem(devices[i], i + 1);
+        }
+    }
+    const juce::String wantedDevice = previousDevice.isNotEmpty() ? previousDevice : settings_.audioDevice();
+    selectNamed(audioDevice_, wantedDevice);
+
+    const juce::String previousRate = sampleRate_.getText();
+    sampleRate_.clear(juce::dontSendNotification);
+    for (int i = 0; i < choices.sampleRates.size(); ++i) {
+        sampleRate_.addItem(juce::String(juce::roundToInt(choices.sampleRates[i])), i + 1);
+    }
+    const juce::String wantedRate = previousRate.isNotEmpty() ? previousRate : juce::String(settings_.audioRate());
+    selectNamed(sampleRate_, wantedRate);
+    if (sampleRate_.getSelectedId() <= 0 && sampleRate_.getNumItems() > 0) {
+        const int fallback = sampleRate_.getNumItems() > 1 ? 2 : 1;
+        sampleRate_.setSelectedId(fallback, juce::dontSendNotification);
+    }
+
+    const juce::String previousBuffer = bufferSize_.getText();
+    bufferSize_.clear(juce::dontSendNotification);
+    for (int i = 0; i < choices.bufferSizes.size(); ++i) {
+        bufferSize_.addItem(juce::String(choices.bufferSizes[i]), i + 1);
+    }
+    const juce::String wantedBuffer = previousBuffer.isNotEmpty() ? previousBuffer : juce::String(settings_.audioBuffer());
+    selectNamed(bufferSize_, wantedBuffer);
+    if (bufferSize_.getSelectedId() <= 0) {
+        selectNamed(bufferSize_, "256");
+    }
+    if (bufferSize_.getSelectedId() <= 0 && bufferSize_.getNumItems() > 0) {
+        bufferSize_.setSelectedId(1, juce::dontSendNotification);
+    }
+
+    const int previousChannel = channelPair_.getSelectedId();
+    channelPair_.clear(juce::dontSendNotification);
+    const int pairs = juce::jmax(1, (outputChannels_ + 1) / 2);
+    for (int pair = 0; pair < pairs; ++pair) {
+        const int first = pair * 2 + 1;
+        const int last = juce::jmin(outputChannels_, first + 1);
+        const juce::String label = first == last ? "Ch " + juce::String(first) : juce::String(first) + "-" + juce::String(last);
+        channelPair_.addItem(label, pair + 1);
+    }
+    const int savedPair = previousChannel > 0 ? previousChannel : settings_.audioChannel() / 2 + 1;
+    channelPair_.setSelectedId(juce::jlimit(1, pairs, savedPair), juce::dontSendNotification);
+    channelPair_.setVisible(outputChannels_ > 2);
+}
+
+void MainComponent::rememberPluginState() {
+    if (!host_.loaded()) {
+        return;
+    }
+    settings_.setPluginFile(host_.loadedPath());
+    const juce::MemoryBlock block = host_.state();
+    settings_.setPluginState(block.getSize() == 0 ? juce::String() : block.toBase64Encoding());
+}
+
+void MainComponent::togglePlugin() {
+    if (host_.loaded()) {
+        rememberPluginState();
+        host_.unload();
+        clearBanner();
+        applyPage();
+        sync();
+        return;
+    }
+
+    const PluginChoice choice = selectedPlugin();
+    if (choice.description.fileOrIdentifier.isEmpty() && !choice.described) {
+        return;
+    }
+    const juce::String previousPath = settings_.pluginFile();
+    const juce::String previousState = settings_.pluginState();
+    juce::String error;
+    if (!host_.load(choice, error)) {
+        setBanner(error.toStdString());
+        sync();
+        return;
+    }
+    clearBanner();
+    if (host_.loadedPath() == previousPath && previousState.isNotEmpty()) {
+        juce::MemoryBlock block;
+        if (block.fromBase64Encoding(previousState)) {
+            host_.restoreState(block);
+        }
+    } else {
+        settings_.setPluginFile(host_.loadedPath());
+        settings_.setPluginState({});
+    }
+    selectedTab_ = 3;
+    tabs_.setSelected(3);
+    applyPage();
+    if (popped_[3] != nullptr && popped_[3]->window != nullptr) {
+        popped_[3]->window->toFront(true);
+    }
+    host_.raiseEditor();
+    sync();
+}
+
+void MainComponent::toggleAudio() {
+    if (host_.outputEnabled()) {
+        host_.disableOutput();
+        clearBanner();
+        sync();
+        return;
+    }
+    const int channel = outputChannels_ > 2 ? juce::jmax(0, channelPair_.getSelectedId() - 1) * 2 : 0;
+    juce::String error;
+    if (!host_.enableOutput(audioDevice_.getText(),
+                            sampleRate_.getText().getDoubleValue(),
+                            bufferSize_.getText().getIntValue(),
+                            channel,
+                            error)) {
+        setBanner(error.toStdString());
+    } else {
+        settings_.setAudioDevice(audioDevice_.getText());
+        settings_.setAudioRate(sampleRate_.getText().getIntValue());
+        settings_.setAudioBuffer(bufferSize_.getText().getIntValue());
+        settings_.setAudioChannel(channel);
+        clearBanner();
+    }
+    sync();
+}
+
+void MainComponent::selectTab(int index, bool remember) {
+    if (index < 0 || index > 3) {
+        return;
+    }
+    selectedTab_ = index;
+    if (remember) {
+        settings_.setLastTab(index);
+    }
+    tabs_.setSelected(index);
+    if (page_ != Page::Main) {
+        page_ = Page::Main;
+    }
+    if (popped_[static_cast<std::size_t>(index)] != nullptr && popped_[static_cast<std::size_t>(index)]->window != nullptr) {
+        popped_[static_cast<std::size_t>(index)]->window->toFront(true);
+    }
+    applyPage();
+}
+
+void MainComponent::runCommand(const juce::String& action) {
+    if (action == "panicTalkbox") {
+        controller_.panic(InputSource::Esp32);
+    } else if (action == "panicKeyboard") {
+        controller_.panic(InputSource::Keyboard);
+    } else if (action == "panicAll") {
+        controller_.panicAll();
+    } else if (action == "toggleSerial") {
+        toggleSerial();
+    } else if (action == "toggleKeyboard") {
+        toggleKeyboard();
+    } else if (action == "toggleOutput") {
+        toggleOutput();
+    } else if (action == "refreshDevices") {
+        refreshDevices();
+        refillAudio(true);
+    } else if (action == "scanPlugins") {
+        scanPlugins();
+    } else if (action == "togglePlugin") {
+        togglePlugin();
+    } else if (action == "toggleAudio") {
+        toggleAudio();
+    } else if (action == "showLive") {
+        selectTab(0, true);
+    } else if (action == "showDevices") {
+        selectTab(1, true);
+    } else if (action == "showRouting") {
+        selectTab(2, true);
+    } else if (action == "showInstrument") {
+        selectTab(3, true);
+    } else if (action == "togglePopout") {
+        if (popped_[static_cast<std::size_t>(selectedTab_)] != nullptr) {
+            dock(selectedTab_);
+        } else {
+            popOut(selectedTab_);
+        }
+    } else if (action == "toggleSettings") {
+        page_ = page_ == Page::Appearance ? Page::Main : Page::Appearance;
+        applyPage();
+    }
+}
+
+void MainComponent::popOut(int index) {
+    if (index < 0 || index >= 4 || popped_[static_cast<std::size_t>(index)] != nullptr) {
+        return;
+    }
+    auto& panel = panels_[static_cast<std::size_t>(index)];
+    if (panel.getParentComponent() != nullptr) {
+        panel.getParentComponent()->removeChildComponent(&panel);
+    }
+    const char* names[] = {"Live", "Devices", "Routing", "Instrument"};
+    const int widths[] = {780, 860, 560, 980};
+    const int heights[] = {520, 640, 560, 760};
+    juce::Component::SafePointer<MainComponent> safe(this);
+    auto window = std::make_unique<PopoutWindow>(names[index], panel, &laf_, palette_, [safe, index] {
+        juce::MessageManager::callAsync([safe, index] {
+            if (safe != nullptr) {
+                safe->dock(index);
+            }
+        });
+    });
+    if (auto* top = findParentComponentOfClass<juce::DocumentWindow>()) {
+        window->setBounds(top->getX() + 32 + index * 26, top->getY() + 32 + index * 26, widths[index], heights[index]);
+    } else {
+        window->centreWithSize(widths[index], heights[index]);
+    }
+    window->addKeyListener(this);
+    window->toFront(true);
+    popped_[static_cast<std::size_t>(index)] = std::make_unique<PoppedPanel>();
+    popped_[static_cast<std::size_t>(index)]->window = std::move(window);
+    tabs_.setPopped(index, true);
+    selectedTab_ = index;
+    tabs_.setSelected(index);
+    applyPage();
+}
+
+void MainComponent::dock(int index) {
+    if (index < 0 || index >= 4 || popped_[static_cast<std::size_t>(index)] == nullptr) {
+        return;
+    }
+    auto& panel = panels_[static_cast<std::size_t>(index)];
+    if (panel.getParentComponent() != nullptr) {
+        panel.getParentComponent()->removeChildComponent(&panel);
+    }
+    addAndMakeVisible(panel);
+    popped_[static_cast<std::size_t>(index)].reset();
+    tabs_.setPopped(index, false);
+    selectedTab_ = index;
+    tabs_.setSelected(index);
+    applyPage();
+}
+
+void MainComponent::chooseFolder() {
+    juce::File start = settings_.pluginFolder().isNotEmpty() ? juce::File(settings_.pluginFolder())
+                                                              : juce::File::getSpecialLocation(juce::File::userHomeDirectory);
+    folderChooser_ = std::make_unique<juce::FileChooser>("VST3 folder", start, juce::String(), true);
+    const int browserFlags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories;
+    juce::Component::SafePointer<MainComponent> safe(this);
+    folderChooser_->launchAsync(browserFlags, [safe](const juce::FileChooser& chooser) {
+        if (safe == nullptr) {
+            return;
+        }
+        auto* self = safe.getComponent();
+        const juce::File folder = chooser.getResult();
+        if (!folder.isDirectory()) {
+            return;
+        }
+        self->settings_.setPluginFolder(folder.getFullPathName());
+        self->scanPlugins();
+    });
+}
+
+void MainComponent::scanPlugins() {
+    juce::StringArray folders = InstrumentHost::defaultFolders();
+    if (settings_.pluginFolder().isNotEmpty()) {
+        folders.addIfNotAlreadyThere(settings_.pluginFolder());
+    }
+    host_.scan(folders);
     sync();
 }
 

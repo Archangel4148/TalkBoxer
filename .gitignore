@@ -6,3 +6,5 @@ CMakeUserPresets.json
 CMakeCache.txt
 compile_commands.json
 *.user
+Plugins/
+.codegraph/

@@ -36,6 +36,32 @@ public:
     bool publishMerged() const;
     void setPublishMerged(bool enabled);
 
+    juce::String pluginFile() const;
+    void setPluginFile(const juce::String& path);
+    juce::String pluginFolder() const;
+    void setPluginFolder(const juce::String& path);
+    juce::String pluginState() const;
+    void setPluginState(const juce::String& encoded);
+
+    juce::String audioDevice() const;
+    void setAudioDevice(const juce::String& name);
+    int audioRate() const;
+    void setAudioRate(int rate);
+    int audioBuffer() const;
+    void setAudioBuffer(int samples);
+    int audioChannel() const;
+    void setAudioChannel(int firstChannel);
+
+    // 0 Live, 1 Devices, 2 Routing, 3 Instrument, 4 whichever tab was last open.
+    int startupTab() const;
+    void setStartupTab(int tab);
+    int lastTab() const;
+    void setLastTab(int tab);
+
+    // Empty means the action has no key. The text is a JUCE key description.
+    juce::String shortcut(const juce::String& action) const;
+    void setShortcut(const juce::String& action, const juce::String& description);
+
 private:
     void write(const juce::String& key, const juce::var& value);
     int clampChannel(int channel) const;

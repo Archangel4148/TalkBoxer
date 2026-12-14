@@ -1,6 +1,7 @@
 #pragma once
 
 #include "talkbox/FirmwareProtocolParser.hpp"
+#include "talkbox/InstrumentQueue.hpp"
 #include "talkbox/MidiRouter.hpp"
 #include "talkbox/MidiSafety.hpp"
 #include "talkbox/MidiSink.hpp"
@@ -17,7 +18,7 @@ namespace talkbox {
 // Pitch bend and mod wheel follow the latest ESP32 message after channel
 // force, including when the sink rejected every copy. That lets a window show
 // the stick while the Windows cable is closed. Held-note flags only count
-// notes a sink accepted, matching panic.
+// notes a destination accepted (the sink or the instrument queue), matching panic.
 struct SessionSnapshot {
     bool esp32Connected = false;
     bool keyboardConnected = false;
@@ -39,9 +40,16 @@ struct SessionSnapshot {
 // calls share one lock. MidiSink::send runs under that lock.
 //
 // Channel force is applied before MidiSafety sees the event, and only when at
-// least one port accepted the copy. Panic later uses that same channel. It is
-// not routed again, so a settings change after the note does not aim the
-// cleanup at a different channel. Esp32 and Keyboard are panicked separately.
+// least one destination accepted the copy. A destination is the sink, or the
+// optional instrument queue. Panic later uses that same channel. It is not
+// routed again, so a settings change after the note does not aim the cleanup
+// at a different channel. Esp32 and Keyboard are panicked separately.
+//
+// The instrument queue, when set, receives one remapped event per input
+// message even if every published port is off. That is the merged stream the
+// in-process plugin hears. Panic is pushed there once, marked critical, in
+// addition to the sink copies. The queue pointer must outlive any push. The
+// session does not take the queue's lock except inside push().
 //
 // Panic is written to that source's own port and to the merged port, including
 // when those ports are currently unpublished, so turning an output off still
@@ -61,6 +69,10 @@ public:
 
     void setSettings(RouterSettings settings);
     RouterSettings settings() const;
+
+    // Null disconnects the in-process instrument. The pointer is read under
+    // the session lock. Pass null before destroying the queue.
+    void setInstrumentQueue(InstrumentQueue* queue);
 
     // Transition into connected resets the parser. Transition out panics that
     // source, then resets the parser. Calling with the current value does nothing.
@@ -85,6 +97,7 @@ private:
     void noteTelemetryLocked(const MidiEvent& event);
 
     MidiSink& sink_;
+    InstrumentQueue* queue_ = nullptr;
     mutable std::mutex mutex_;
     FirmwareProtocolParser parser_;
     MidiRouter router_;

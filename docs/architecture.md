@@ -22,7 +22,7 @@ On Linux the app should create an ALSA sequencer port. Other programs connect to
 
 On Windows, normal MIDI APIs open an existing port. The first Windows output will be a virtual cable created once in loopMIDI (or an equivalent). That is the optional second program. Creating the port inside the app is a later Windows MIDI Services task, not a requirement for playing.
 
-Mode 2 loads a VST3, delivers the same routed MIDI to it, embeds its editor when the plugin allows that, and plays the plugin's audio to the selected output. A plugin that makes sound is still useful if its editor cannot embed. There is no built-in synthesizer.
+Mode 2 loads a VST3, delivers the same routed MIDI to it, opens its editor in a separate window when the plugin allows that, and plays the plugin's audio to the selected output. A plugin with no editor gets a parameter list in that same kind of window when it exposes parameters. Closing the editor window leaves the instrument playing. A plugin that makes sound is still useful if it has neither. There is no built-in synthesizer.
 
 ## Modules
 
@@ -38,10 +38,11 @@ Mode 2 loads a VST3, delivers the same routed MIDI to it, embeds its editor when
 | `SinglePortSink` | Done | Forwards one `OutputPort`. Windows uses it for the one virtual cable |
 | `talkbox-decode` | Done | Read a capture file, print events |
 | `talkbox` | Done | Console bridge: serial, keyboard, and MIDI out |
-| `talkbox-ui` | Done | Window over the same session: devices, routing, panic, telemetry, themes |
+| `InstrumentQueue` | Done | Bounded queue of remapped events for the in-process instrument |
+| `talkbox-ui` | Done | Window over the same session: tabbed devices, routing, panic, telemetry, themes, shortcuts, VST3. Each tab can pop out |
 | `SerialPort` | Done | Windows and Linux open at 115200, DTR on. In `src/host`, not the core |
 | MIDI devices | Done | WinMM in/out, or an ALSA client with three ports. In `src/host` |
-| VST3 host and audio | Later | Mode 2, in the same JUCE window |
+| VST3 host and audio | Done | One VST3 and a system audio output in the same window. JUCE stays out of the core |
 
 The router does not merge by summing controllers. It copies whole messages. Pitch bend from the stick and notes from the keyboard stay ordered per source. Across sources, order is whatever order the app feeds `route()`.
 
@@ -63,7 +64,7 @@ Note-on with velocity 0 clears a held note, matching MIDI.
 - `Esp32Pump`: blocking read, then `pushEsp32Bytes`. A zero-byte timeout inside `SerialPort` keeps waiting. `setEsp32Connected(false)` runs only when `read` returns 0 or an error, which is close or unplug. That panics the talkbox source and calls `parser.reset()`.
 - Keyboard driver callback: `KeyboardFeed::push` only. The feed's thread calls `pushKeyboard`. `noteDeviceGone()` leads to `setKeyboardConnected(false)`. An idle keyboard is not a disconnect.
 - UI thread: `setSettings`, `snapshot`, `panic`. It copies the latest values out. It does not parse.
-- Audio callback (mode 2 only): read a bounded queue of events that were already parsed. No serial reads, no allocation, no plugin loading, and no calls into `MidiSession`.
+- Audio callback (mode 2): `InstrumentQueue::pop` only. The session pushes one remapped event per input message, including when every MIDI port is unpublished, and one critical copy of each panic event. The callback does not read serial, allocate, load a plugin, or call `MidiSession`. The queue mutex is released before the plugin renders.
 
 The parser does not allocate. The session reuses its vectors and reserves them. A large serial read may still grow those vectors. The audio callback must not.
 
