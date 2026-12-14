@@ -77,19 +77,29 @@ else
     version="local"
 fi
 
+# One folder on extract. The window program carries the version. The two
+# console programs sit in Console.
+folder="TalkBoxer v${version}"
 stage="$(mktemp -d)"
 trap 'rm -rf "$stage" "$log"' EXIT
-cp "$ui" "$bridge" "$decode" "$stage/"
+mkdir -p "$stage/$folder/Console"
+if [[ "$os" == "Windows" ]]; then
+    cp "$ui" "$stage/$folder/${folder}.exe"
+    cp "$bridge" "$decode" "$stage/$folder/Console/"
+else
+    cp "$ui" "$stage/$folder/$folder"
+    cp "$bridge" "$decode" "$stage/$folder/Console/"
+    chmod 755 "$stage/$folder/$folder" "$stage/$folder/Console/talkbox" "$stage/$folder/Console/talkbox-decode"
+fi
 archive="TalkBoxer-${version}-${archive_suffix}"
 rm -f "$archive"
 
 if [[ "$os" == "Windows" ]]; then
-    win_stage="$(cygpath -w "$stage")"
+    win_folder="$(cygpath -w "$stage/$folder")"
     win_archive="$(cygpath -w "$root/$archive")"
-    powershell.exe -NoProfile -Command "Compress-Archive -Force -Path '${win_stage}\*' -DestinationPath '${win_archive}'"
+    powershell.exe -NoProfile -Command "Compress-Archive -Force -Path '${win_folder}' -DestinationPath '${win_archive}'"
 else
-    chmod 755 "$stage"/*
-    tar -C "$stage" -czf "$archive" .
+    tar -C "$stage" -czf "$archive" "$folder"
 fi
 
 if [[ ! -f "$archive" ]]; then

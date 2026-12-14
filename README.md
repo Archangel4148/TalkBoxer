@@ -135,7 +135,7 @@ git push origin v0.1.0
 
 The workflow has to be in the commit you tag. The Actions tab can run the same build without publishing a Release.
 
-Each archive contains `talkbox-ui`, `talkbox`, and `talkbox-decode`. The tag number, without the leading `v`, is the version stored in the window. On Windows, a machine without the Visual C++ 2015–2022 runtime needs that redistributable (x64) before `talkbox-ui.exe` will start. The file is unsigned, so SmartScreen can warn the first time. You still install your own VST3.
+Each archive unpacks as one folder, `TalkBoxer v0.1.1` for a `v0.1.1` tag. The window program in that folder has the same name (`TalkBoxer v0.1.1.exe` on Windows). `Console` contains `talkbox` and `talkbox-decode`. The tag number, without the leading `v`, is the version stored in the window. On Windows, a machine without the Visual C++ 2015–2022 runtime needs that redistributable (x64) before the window program will start. The file is unsigned, so SmartScreen may warn the first time. You still install your own VST3.
 
 If the publish step is denied, allow the repository's workflow token to write contents.
 

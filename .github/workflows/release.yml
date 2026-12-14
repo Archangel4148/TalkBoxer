@@ -118,8 +118,10 @@ jobs:
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: artifacts/TalkBoxer-*
           body: |
-            Linux: extract the archive and run `./talkbox-ui`. This build is Ubuntu 22.04, for Linux Mint 21 and 22. A normal desktop already has the libraries it needs.
+            Extract the archive. It opens as one folder, `TalkBoxer ${{ github.ref_name }}`.
 
-            Windows: unzip the archive and run `talkbox-ui.exe`. If Windows says the program cannot start, install the Visual C++ 2015–2022 redistributable (x64). SmartScreen may warn the first time because the file is unsigned.
+            Linux: run `TalkBoxer ${{ github.ref_name }}` in that folder. This build is Ubuntu 22.04, for Linux Mint 21 and 22. A normal desktop already has the libraries it needs.
 
-            Both archives also contain `talkbox` and `talkbox-decode`. Install a VST3 yourself. The version in the file matches this tag.
+            Windows: run `TalkBoxer ${{ github.ref_name }}.exe`. If Windows says the program cannot start, install the Visual C++ 2015–2022 redistributable (x64). SmartScreen may warn the first time because the file is unsigned.
+
+            `Console` in that folder contains `talkbox` and `talkbox-decode`. Install a VST3 yourself. The version in the file matches this tag.
