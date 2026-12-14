@@ -26,6 +26,9 @@ public:
 
     bool sourceIsActive(InputSource source) const;
     bool noteIsHeld(InputSource source, int channel, int note) const;
+    // True when any note on that source is still held. Pitch bend and control
+    // change do not count. Note-on with velocity 0 clears the note.
+    bool anyNoteHeld(InputSource source) const;
 
 private:
     struct SourceState {
@@ -36,6 +39,7 @@ private:
         void observe(const MidiEvent& event);
         void appendPanic(std::vector<MidiEvent>& out) const;
         bool active() const;
+        bool anyNoteHeld() const;
     };
 
     SourceState& slot(InputSource source);

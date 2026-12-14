@@ -56,6 +56,17 @@ bool MidiSafety::SourceState::active() const {
     return false;
 }
 
+bool MidiSafety::SourceState::anyNoteHeld() const {
+    for (const auto& row : noteHeld) {
+        for (bool held : row) {
+            if (held) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 MidiSafety::SourceState& MidiSafety::slot(InputSource source) {
     return sources_[source == InputSource::Keyboard ? 1 : 0];
 }
@@ -85,5 +96,7 @@ bool MidiSafety::noteIsHeld(InputSource source, int channel, int note) const {
     }
     return slot(source).noteHeld[channel - 1][note];
 }
+
+bool MidiSafety::anyNoteHeld(InputSource source) const { return slot(source).anyNoteHeld(); }
 
 }  // namespace talkbox

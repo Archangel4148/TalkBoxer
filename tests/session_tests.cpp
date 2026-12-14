@@ -51,6 +51,8 @@ TEST(esp32_bytes_publish_talkbox_and_merged_and_telemetry) {
     EXPECT_EQ(snap.modWheel, 70);
     EXPECT_EQ(snap.modWheelChannel, 1);
     EXPECT_EQ(snap.parser.messagesEmitted, 2u);
+    EXPECT(!snap.esp32NotesHeld);
+    EXPECT(!snap.keyboardNotesHeld);
 }
 
 TEST(keyboard_notes_skip_the_talkbox_port) {
@@ -69,6 +71,10 @@ TEST(keyboard_notes_skip_the_talkbox_port) {
     EXPECT_EQ(events[0].event.data2, 100);
     EXPECT(events[1].port == talkbox::OutputPort::Merged);
     EXPECT(session.noteIsHeld(talkbox::InputSource::Keyboard, 1, 60));
+    EXPECT(session.snapshot().keyboardNotesHeld);
+    EXPECT(!session.snapshot().esp32NotesHeld);
+    session.pushKeyboard(talkbox::MidiEvent::noteOff(1, 60, 0));
+    EXPECT(!session.snapshot().keyboardNotesHeld);
 }
 
 TEST(split_serial_read_stays_in_the_session_parser) {
@@ -301,6 +307,26 @@ TEST(unpublished_port_is_skipped_until_panic) {
     EXPECT_EQ(events[4].event.data1, 64);
     EXPECT(events[6].event.kind() == talkbox::MidiKind::PitchBend);
     EXPECT_EQ(*events[6].event.pitchBend(), 8192);
+}
+
+TEST(rejected_send_still_updates_talkbox_telemetry) {
+    talkbox::test::RecordingSink sink;
+    talkbox::MidiSession session(sink);
+    sink.setAccept(false);
+    session.setEsp32Connected(true);
+
+    const std::vector<std::uint8_t> bytes =
+        joined(talkbox::test::firmwarePitchBend(1500), talkbox::test::firmwareModWheel(12));
+    session.pushEsp32Bytes(bytes.data(), bytes.size());
+
+    const talkbox::SessionSnapshot snap = session.snapshot();
+    EXPECT(snap.hasPitchBend);
+    EXPECT_EQ(snap.pitchBend, 1500);
+    EXPECT_EQ(snap.pitchBendChannel, 1);
+    EXPECT(snap.hasModWheel);
+    EXPECT_EQ(snap.modWheel, 12);
+    EXPECT(!snap.esp32NotesHeld);
+    EXPECT(!session.sourceIsActive(talkbox::InputSource::Esp32));
 }
 
 TEST(rejected_send_does_not_arm_panic) {

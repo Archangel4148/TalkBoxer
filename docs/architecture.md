@@ -37,10 +37,11 @@ Mode 2 loads a VST3, delivers the same routed MIDI to it, embeds its editor when
 | `KeyboardFeed` | Done | Queue from the driver callback into `pushKeyboard`. Panic when the device leaves |
 | `SinglePortSink` | Done | Forwards one `OutputPort`. Windows uses it for the one virtual cable |
 | `talkbox-decode` | Done | Read a capture file, print events |
-| `talkbox` | Done | Console bridge: serial, keyboard, and MIDI out. No window |
+| `talkbox` | Done | Console bridge: serial, keyboard, and MIDI out |
+| `talkbox-ui` | Done | Window over the same session: devices, routing, panic, telemetry, themes |
 | `SerialPort` | Done | Windows and Linux open at 115200, DTR on. In `src/host`, not the core |
 | MIDI devices | Done | WinMM in/out, or an ALSA client with three ports. In `src/host` |
-| VST3 host and audio | Later | Mode 2. JUCE is the planned framework for the app shell |
+| VST3 host and audio | Later | Mode 2, in the same JUCE window |
 
 The router does not merge by summing controllers. It copies whole messages. Pitch bend from the stick and notes from the keyboard stay ordered per source. Across sources, order is whatever order the app feeds `route()`.
 
@@ -82,4 +83,4 @@ When a real capture exists, drop it on `talkbox-decode` and compare the pitch-be
 
 ## App framework
 
-The core stays free of JUCE so a protocol change can be tested with CTest alone. The window, audio devices, plugin host, and MIDI port listing should be a JUCE application that links `talkbox-core`, started when mode 1 grows a UI. Do not reimplement the parser inside that UI.
+The core stays free of JUCE so a protocol change can be tested with CTest alone. `talkbox-ui` is the JUCE window. It links `talkbox-host` and calls `MidiSession` for settings, panic, and `snapshot()`. It does not parse. Plugin hosting and the audio device that feeds the talkbox driver are mode 2, added in that same window. Do not reimplement the parser inside the UI.

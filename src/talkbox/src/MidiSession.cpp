@@ -89,6 +89,8 @@ SessionSnapshot MidiSession::snapshot() const {
     snap.hasModWheel = hasModWheel_;
     snap.modWheel = modWheel_;
     snap.modWheelChannel = modWheelChannel_;
+    snap.esp32NotesHeld = safety_.anyNoteHeld(InputSource::Esp32);
+    snap.keyboardNotesHeld = safety_.anyNoteHeld(InputSource::Keyboard);
     return snap;
 }
 
@@ -105,11 +107,17 @@ bool MidiSession::noteIsHeld(InputSource source, int channel, int note) const {
 void MidiSession::deliverLocked(InputSource source, const MidiEvent& event) {
     routed_.clear();
     router_.route(source, event, routed_);
+
+    const RouterSettings settings = router_.settings();
+    const int forced = source == InputSource::Esp32 ? settings.talkboxChannel : settings.keyboardChannel;
+    const MidiEvent remapped = routed_.empty() ? withChannel(event, forced) : routed_.front().event;
+    if (source == InputSource::Esp32) {
+        noteTelemetryLocked(remapped);
+    }
     if (routed_.empty()) {
         return;
     }
 
-    const MidiEvent remapped = routed_.front().event;
     bool sent = false;
     for (const RoutedEvent& routed : routed_) {
         if (sink_.send(routed)) {
@@ -121,9 +129,6 @@ void MidiSession::deliverLocked(InputSource source, const MidiEvent& event) {
     }
 
     safety_.observe(source, remapped);
-    if (source == InputSource::Esp32) {
-        noteTelemetryLocked(remapped);
-    }
 }
 
 void MidiSession::sendPanicLocked(InputSource source) {

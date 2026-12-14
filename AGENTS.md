@@ -52,17 +52,17 @@ Do not reflash that sketch. Line 31 has a stray `a` before the comment on `BTN_P
 - `talkbox-decode` — prints a raw capture, one event per line
 - `src/host/SerialPort` — Windows COM and Linux tty, 115200 8N1, DTR asserted on open and cleared on `close()`. A read timeout is not a disconnect.
 - `src/host/MidiDevices` — WinMM input and output, or one ALSA client `Talkbox` with ports Talkbox, Keyboard, and Merged. A second client `Talkbox In` subscribes to the chosen keyboard. Not part of `talkbox-core`.
-- `talkbox` — `tools/bridge`. Console process that opens serial, optional keyboard, and MIDI out. Ctrl+C panics. No window.
+- `talkbox` — `tools/bridge`. Console process that opens serial, optional keyboard, and MIDI out. Ctrl+C panics.
+- `talkbox-ui` — JUCE window over that same session. Device choices, channel and port routing, panic, live stick and wheel values, and a saved colour theme. It does not connect devices on launch. JUCE is not linked into `talkbox-core`. The first configure fetches JUCE.
 
 `tests/data/sample_session.bin` is synthetic, not a recording. `talkbox-tests` does not open a device. `talkbox-host-tests` opens names that are not devices. The suite was compiled and passed with MSVC on Windows. The ALSA code has not been compiled on Linux Mint yet. First thing on Mint: install `libasound2-dev`, the README build, then `ctest`. Do not claim the talkbox or a keyboard was tested.
 
 ## What to build next
 
-1. JUCE UI for the bridge (device picks, connection, panic, telemetry).
-2. Mode 2: VST3 scan/load, the same routed MIDI in, audio out to the talkbox driver, editor when the plugin allows it.
+Mode 2: VST3 scan/load, the same routed MIDI in, audio out to the talkbox driver, editor when the plugin allows it. Add those controls to `talkbox-ui`.
 
 Keep new pure logic in `talkbox-core` and cover it with tests. Device code can be thin and platform-specific. Do not claim the hardware was tested.
 
 ## Build
 
-Linux Mint and Windows commands are in `README.md`. CMake 3.20+, C++17, no third-party libraries for the core.
+Linux Mint and Windows commands are in `README.md`. CMake 3.22+, C++17, no third-party libraries for the core. The window fetches JUCE.

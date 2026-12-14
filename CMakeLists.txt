@@ -1,15 +1,17 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.22)
 
 project(talkbox
     VERSION 0.1.0
     DESCRIPTION "Talkbox controller bridge and instrument host"
-    LANGUAGES CXX)
+    LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(Threads REQUIRED)
+
+option(TALKBOX_BUILD_UI "Build the Talkbox window. The first configure fetches JUCE." ON)
 
 # Portable core. No JUCE, serial, or audio backends, so the protocol and
 # routing tests run on a machine that does not have the talkbox attached.
@@ -103,3 +105,48 @@ endif()
 enable_testing()
 add_test(NAME talkbox-tests COMMAND talkbox-tests)
 add_test(NAME talkbox-host-tests COMMAND talkbox-host-tests)
+
+if(TALKBOX_BUILD_UI)
+    include(FetchContent)
+    FetchContent_Declare(
+        JUCE
+        GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+        GIT_TAG 8.0.8
+        GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(JUCE)
+
+    # OUTPUT_NAME stays talkbox-ui so it does not collide with the console
+    # talkbox executable on a case-insensitive Windows disk. The title bar
+    # still says TalkBoxer.
+    juce_add_gui_app(talkbox-ui
+        PRODUCT_NAME "TalkBoxer"
+        VERSION ${PROJECT_VERSION}
+        COMPANY_NAME "TalkBoxer"
+        BUNDLE_ID app.talkbox
+        NEEDS_WEB_BROWSER FALSE
+        NEEDS_CURL FALSE)
+    set_target_properties(talkbox-ui PROPERTIES OUTPUT_NAME "talkbox-ui")
+
+    target_sources(talkbox-ui PRIVATE
+        src/ui/Main.cpp
+        src/ui/MainComponent.cpp
+        src/ui/BridgeController.cpp
+        src/ui/TalkboxLookAndFeel.cpp
+        src/ui/Palette.cpp
+        src/ui/UserSettings.cpp
+        src/ui/Widgets.cpp)
+    target_include_directories(talkbox-ui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/ui)
+    target_compile_definitions(talkbox-ui PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_REPORT_APP_USAGE=0)
+    target_link_libraries(talkbox-ui PRIVATE
+        talkbox-host
+        juce::juce_gui_basics
+        juce::juce_recommended_config_flags)
+    if(MSVC)
+        target_compile_options(talkbox-ui PRIVATE /W4 /permissive- /utf-8)
+    else()
+        target_compile_options(talkbox-ui PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endif()

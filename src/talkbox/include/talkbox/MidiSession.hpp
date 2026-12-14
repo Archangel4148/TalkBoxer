@@ -13,6 +13,11 @@ namespace talkbox {
 
 // Latest values a UI can copy out. Parser counters restart when the ESP32
 // port connects or disconnects, because that calls FirmwareProtocolParser::reset().
+//
+// Pitch bend and mod wheel follow the latest ESP32 message after channel
+// force, including when the sink rejected every copy. That lets a window show
+// the stick while the Windows cable is closed. Held-note flags only count
+// notes a sink accepted, matching panic.
 struct SessionSnapshot {
     bool esp32Connected = false;
     bool keyboardConnected = false;
@@ -23,6 +28,8 @@ struct SessionSnapshot {
     bool hasModWheel = false;
     int modWheel = 0;
     int modWheelChannel = 0;
+    bool esp32NotesHeld = false;
+    bool keyboardNotesHeld = false;
 };
 
 // Mode 1 pipeline. Owns the parser, the router, and per-source panic.

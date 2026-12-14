@@ -60,16 +60,20 @@ TEST(panic_with_no_activity_appends_nothing) {
 TEST(note_on_velocity_zero_clears_the_held_note) {
     talkbox::MidiSafety safety;
     safety.observe(talkbox::InputSource::Keyboard, talkbox::MidiEvent::noteOn(1, 60, 100));
+    EXPECT(safety.anyNoteHeld(talkbox::InputSource::Keyboard));
     safety.observe(talkbox::InputSource::Keyboard, talkbox::MidiEvent::noteOn(1, 60, 0));
     EXPECT(!safety.noteIsHeld(talkbox::InputSource::Keyboard, 1, 60));
+    EXPECT(!safety.anyNoteHeld(talkbox::InputSource::Keyboard));
     EXPECT(safety.sourceIsActive(talkbox::InputSource::Keyboard));
 }
 
 TEST(note_off_clears_the_held_note) {
     talkbox::MidiSafety safety;
     safety.observe(talkbox::InputSource::Keyboard, talkbox::MidiEvent::noteOn(1, 67, 90));
+    EXPECT(safety.anyNoteHeld(talkbox::InputSource::Keyboard));
     safety.observe(talkbox::InputSource::Keyboard, talkbox::MidiEvent::noteOff(1, 67, 0));
     EXPECT(!safety.noteIsHeld(talkbox::InputSource::Keyboard, 1, 67));
+    EXPECT(!safety.anyNoteHeld(talkbox::InputSource::Keyboard));
 }
 
 TEST(sources_panic_independently) {
