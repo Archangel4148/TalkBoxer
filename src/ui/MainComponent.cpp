@@ -165,6 +165,17 @@ public:
         return position.y >= 0.0f && position.y < 44.0f && !close_.getBounds().contains(position.roundToInt());
     }
 
+    // Linux does not turn a caption hit into a window move. Ask the window
+    // manager on press, the same way the resize border does.
+    void mouseDown(const juce::MouseEvent& event) override {
+        if (!event.mods.isLeftButtonDown() || !wantsDrag(event.position)) {
+            return;
+        }
+        if (auto* peer = getPeer()) {
+            peer->startHostManagedResize({}, {});
+        }
+    }
+
     void paint(juce::Graphics& g) override {
         g.fillAll(palette_.background);
         g.setColour(palette_.text);
@@ -871,6 +882,17 @@ bool MainComponent::wantsWindowDrag(juce::Point<float> positionInContent) const 
         return false;
     }
     return true;
+}
+
+void MainComponent::mouseDown(const juce::MouseEvent& event) {
+    if (!event.mods.isLeftButtonDown() || !wantsWindowDrag(event.position)) {
+        return;
+    }
+    // Windows drags from the caption hit in findControlAtPoint. The Linux
+    // peer ignores that and only moves a window through this call.
+    if (auto* peer = getPeer()) {
+        peer->startHostManagedResize({}, {});
+    }
 }
 
 void MainComponent::selectTheme(const Palette& palette) {

@@ -212,14 +212,34 @@ void InstrumentHost::run() {
                                     .getChildFile("vst3-scan.txt");
         dead.getParentDirectory().createDirectory();
         juce::FileSearchPath search;
+        juce::StringArray bundles;
         for (const auto& folder : scanFolders_) {
-            if (folder.isNotEmpty()) {
-                search.add(juce::File(folder));
+            if (folder.isEmpty()) {
+                continue;
+            }
+            const juce::File file(folder);
+            // Directory search only visits children. A selected Dexed.vst3
+            // bundle is the plugin, so it has to be scanned as a file.
+            if (file.hasFileExtension(".vst3")) {
+                if (file.exists()) {
+                    bundles.addIfNotAlreadyThere(file.getFullPathName());
+                }
+                continue;
+            }
+            search.add(file);
+        }
+        if (search.getNumPaths() > 0) {
+            juce::PluginDirectoryScanner scanner(list, *format, search, true, dead, false);
+            juce::String name;
+            while (!threadShouldExit() && scanner.scanNextFile(true, name)) {
             }
         }
-        juce::PluginDirectoryScanner scanner(list, *format, search, true, dead, false);
-        juce::String name;
-        while (!threadShouldExit() && scanner.scanNextFile(true, name)) {
+        for (const auto& bundle : bundles) {
+            if (threadShouldExit()) {
+                break;
+            }
+            juce::OwnedArray<juce::PluginDescription> types;
+            list.scanAndAddFile(bundle, true, types, *format);
         }
         for (const auto& description : list.getTypes()) {
             PluginChoice choice;
