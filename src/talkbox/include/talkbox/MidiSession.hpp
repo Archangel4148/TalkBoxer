@@ -1,0 +1,98 @@
+#pragma once
+
+#include "talkbox/FirmwareProtocolParser.hpp"
+#include "talkbox/MidiRouter.hpp"
+#include "talkbox/MidiSafety.hpp"
+#include "talkbox/MidiSink.hpp"
+
+#include <cstdint>
+#include <mutex>
+#include <vector>
+
+namespace talkbox {
+
+// Latest values a UI can copy out. Parser counters restart when the ESP32
+// port connects or disconnects, because that calls FirmwareProtocolParser::reset().
+struct SessionSnapshot {
+    bool esp32Connected = false;
+    bool keyboardConnected = false;
+    FirmwareProtocolParser::Stats parser{};
+    bool hasPitchBend = false;
+    int pitchBend = 0;
+    int pitchBendChannel = 0;
+    bool hasModWheel = false;
+    int modWheel = 0;
+    int modWheelChannel = 0;
+};
+
+// Mode 1 pipeline. Owns the parser, the router, and per-source panic.
+//
+// The serial thread calls pushEsp32Bytes. The keyboard callback calls
+// pushKeyboard. The UI thread calls setSettings, snapshot, and panic. Those
+// calls share one lock. MidiSink::send runs under that lock.
+//
+// Channel force is applied before MidiSafety sees the event, and only when at
+// least one port accepted the copy. Panic later uses that same channel. It is
+// not routed again, so a settings change after the note does not aim the
+// cleanup at a different channel. Esp32 and Keyboard are panicked separately.
+//
+// Panic is written to that source's own port and to the merged port, including
+// when those ports are currently unpublished, so turning an output off still
+// cleans up what was already sent. The sink owns what "published" means on
+// the OS. This class does not open a MIDI device.
+//
+// The session does not time out a quiet source. Call setEsp32Connected(false)
+// only when the serial port closes or the device is gone.
+//
+// The sink and this object are not synchronized against each other beyond the
+// session lock. The sink must outlive the session.
+class MidiSession {
+public:
+    explicit MidiSession(MidiSink& sink);
+    MidiSession(const MidiSession&) = delete;
+    MidiSession& operator=(const MidiSession&) = delete;
+
+    void setSettings(RouterSettings settings);
+    RouterSettings settings() const;
+
+    // Transition into connected resets the parser. Transition out panics that
+    // source, then resets the parser. Calling with the current value does nothing.
+    void setEsp32Connected(bool connected);
+    void setKeyboardConnected(bool connected);
+
+    // Ignored while that source is disconnected. Each accepted copy is one send().
+    void pushEsp32Bytes(const std::uint8_t* data, std::size_t size);
+    void pushKeyboard(const MidiEvent& event);
+
+    // User panic. Leaves the connection flags as they are.
+    void panic(InputSource source);
+    void panicAll();
+
+    SessionSnapshot snapshot() const;
+    bool sourceIsActive(InputSource source) const;
+    bool noteIsHeld(InputSource source, int channel, int note) const;
+
+private:
+    void deliverLocked(InputSource source, const MidiEvent& event);
+    void sendPanicLocked(InputSource source);
+    void noteTelemetryLocked(const MidiEvent& event);
+
+    MidiSink& sink_;
+    mutable std::mutex mutex_;
+    FirmwareProtocolParser parser_;
+    MidiRouter router_;
+    MidiSafety safety_;
+    bool esp32Connected_ = false;
+    bool keyboardConnected_ = false;
+    bool hasPitchBend_ = false;
+    int pitchBend_ = 0;
+    int pitchBendChannel_ = 0;
+    bool hasModWheel_ = false;
+    int modWheel_ = 0;
+    int modWheelChannel_ = 0;
+    std::vector<MidiEvent> parsed_;
+    std::vector<RoutedEvent> routed_;
+    std::vector<MidiEvent> panicEvents_;
+};
+
+}  // namespace talkbox

@@ -1,0 +1,15 @@
+---
+description: Talkbox product decisions and where to read before changing direction
+alwaysApply: true
+---
+
+# Talkbox
+
+Read `AGENTS.md`, then `docs/protocol.md` and `docs/architecture.md`, before changing scope. The specification loses where those disagree with `AGENTS.md`.
+
+- Linux Mint is the primary OS. Windows must build and run too.
+- Mode 1 first: ESP32 serial plus USB keyboard in, three MIDI outs (talkbox, keyboard, merged). Mode 2 later: same pipeline into an in-process VST3. No built-in synth.
+- Do not load or parse `Talkbox_basic` or `Talkbox_basic_settings`. They are someone else's Dexed preset.
+- Parser, router, and panic stay in `talkbox-core` (C++17, no JUCE, no OS calls). Add tests there. The owner has no talkbox hardware.
+- Do not reflash `TalkboxWheelsSerial.ino`. It does not compile (stray `a` on the `BTN_PIN` line).
+- Windows mode 1 may use one existing virtual MIDI cable. Linux creates an ALSA port. Host-side stick smoothing stays off unless explicitly enabled.

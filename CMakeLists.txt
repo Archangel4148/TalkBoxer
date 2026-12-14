@@ -1,0 +1,105 @@
+cmake_minimum_required(VERSION 3.20)
+
+project(talkbox
+    VERSION 0.1.0
+    DESCRIPTION "Talkbox controller bridge and instrument host"
+    LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+find_package(Threads REQUIRED)
+
+# Portable core. No JUCE, serial, or audio backends, so the protocol and
+# routing tests run on a machine that does not have the talkbox attached.
+add_library(talkbox-core
+    src/talkbox/src/MidiEvent.cpp
+    src/talkbox/src/FirmwareProtocolParser.cpp
+    src/talkbox/src/MidiRouter.cpp
+    src/talkbox/src/MidiSafety.cpp
+    src/talkbox/src/MidiSession.cpp
+    src/talkbox/src/Esp32Pump.cpp
+    src/talkbox/src/ShortMessage.cpp
+    src/talkbox/src/KeyboardFeed.cpp)
+target_link_libraries(talkbox-core PUBLIC Threads::Threads)
+target_include_directories(talkbox-core
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/talkbox/include)
+target_compile_features(talkbox-core PUBLIC cxx_std_17)
+
+if(MSVC)
+    target_compile_options(talkbox-core PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(talkbox-core PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(talkbox-decode tools/decode/main.cpp)
+target_link_libraries(talkbox-decode PRIVATE talkbox-core)
+if(MSVC)
+    target_compile_options(talkbox-decode PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(talkbox-decode PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_library(talkbox-host
+    src/host/SerialPort.cpp
+    src/host/MidiDevices.cpp)
+target_link_libraries(talkbox-host PUBLIC talkbox-core)
+if(WIN32)
+    target_link_libraries(talkbox-host PUBLIC winmm)
+else()
+    find_package(ALSA REQUIRED)
+    target_link_libraries(talkbox-host PUBLIC ALSA::ALSA)
+endif()
+target_include_directories(talkbox-host
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/src/host)
+if(MSVC)
+    target_compile_options(talkbox-host PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(talkbox-host PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(talkbox-tests
+    tests/main.cpp
+    tests/parser_tests.cpp
+    tests/router_tests.cpp
+    tests/safety_tests.cpp
+    tests/format_tests.cpp
+    tests/session_tests.cpp
+    tests/pump_tests.cpp
+    tests/short_message_tests.cpp
+    tests/keyboard_feed_tests.cpp
+    tests/single_port_tests.cpp)
+target_link_libraries(talkbox-tests PRIVATE talkbox-core)
+target_include_directories(talkbox-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+if(MSVC)
+    target_compile_options(talkbox-tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(talkbox-tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(talkbox tools/bridge/main.cpp)
+target_link_libraries(talkbox PRIVATE talkbox-host)
+if(MSVC)
+    target_compile_options(talkbox PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(talkbox PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(talkbox-host-tests
+    tests/main.cpp
+    tests/serial_port_tests.cpp
+    tests/midi_port_tests.cpp)
+target_link_libraries(talkbox-host-tests PRIVATE talkbox-host)
+target_include_directories(talkbox-host-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+if(MSVC)
+    target_compile_options(talkbox-host-tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(talkbox-host-tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+enable_testing()
+add_test(NAME talkbox-tests COMMAND talkbox-tests)
+add_test(NAME talkbox-host-tests COMMAND talkbox-host-tests)
