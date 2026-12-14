@@ -51,6 +51,8 @@ public:
     void setAudioBuffer(int samples);
     int audioChannel() const;
     void setAudioChannel(int firstChannel);
+    double outputGain() const;
+    void setOutputGain(double gain);
 
     // 0 Live, 1 Devices, 2 Routing, 3 Instrument, 4 whichever tab was last open.
     int startupTab() const;

@@ -8,3 +8,5 @@ compile_commands.json
 *.user
 Plugins/
 .codegraph/
+TalkBoxer-*-windows-x64.zip
+TalkBoxer-*-linux-x64.tar.gz

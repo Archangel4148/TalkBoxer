@@ -9,6 +9,7 @@
 #include "Widgets.hpp"
 
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -111,6 +112,11 @@ private:
     juce::TextButton panicAll_;
     juce::Label pluginLabel_;
     juce::Label audioLabel_;
+    juce::Label levelLabel_;
+    juce::Label latencyLabel_;
+    juce::Slider gainSlider_;
+    OutputMeter outputMeter_;
+    juce::TextButton testButton_;
     juce::ComboBox pluginCombo_;
     juce::ComboBox audioDevice_;
     juce::ComboBox sampleRate_;
@@ -132,6 +138,9 @@ private:
     juce::String bannerText_;
     int tick_ = 0;
     int outputChannels_ = 2;
+    float outputMeterLevel_ = 0.0f;
+    std::uint64_t lastTalkboxMessages_ = 0;
+    juce::uint32 lastTalkboxMessageMs_ = 0;
     std::unique_ptr<juce::FileChooser> folderChooser_;
     juce::Rectangle<int> headerMark_;
     juce::Rectangle<int> bannerBounds_;

@@ -2,6 +2,8 @@
 #include "InstrumentHost.hpp"
 #include "Palette.hpp"
 
+#include <cmath>
+
 namespace talkbox::ui {
 namespace {
 
@@ -305,7 +307,13 @@ bool InstrumentHost::instantiate(const juce::PluginDescription& description, juc
 }
 
 void InstrumentHost::unload() {
+    const bool held = testNoteOn_;
+    const int channel = testNoteChannel_;
+    releaseTestNote();
     suspendCallback();
+    if (held) {
+        deliverNoteOff(channel);
+    }
     destroyPlugin();
     queue_.clear();
     resumeCallback();
@@ -559,7 +567,13 @@ bool InstrumentHost::enableOutput(const juce::String& deviceName,
 }
 
 void InstrumentHost::disableOutput() {
+    const bool held = testNoteOn_;
+    const int channel = testNoteChannel_;
+    releaseTestNote();
     suspendCallback();
+    if (held) {
+        deliverNoteOff(channel);
+    }
     juce::AudioDeviceManager::AudioDeviceSetup setup = devices_.getAudioDeviceSetup();
     setup.outputDeviceName.clear();
     setup.inputDeviceName.clear();
@@ -654,12 +668,80 @@ void InstrumentHost::render(float* const* output, int numOutputChannels, int num
     juce::AudioBuffer<float> buffer(channelPointers, pluginOuts, numSamples);
     buffer.clear();
     plugin_->processBlock(buffer, midi_);
+    const float gain = outputGain_.load();
+    float peak = 0.0f;
+    bool clipped = false;
     for (int channel = 0; channel < numOutputChannels; ++channel) {
         if (output[channel] == nullptr) {
             continue;
         }
         const int source = juce::jmin(channel, pluginOuts - 1);
-        juce::FloatVectorOperations::copy(output[channel], buffer.getReadPointer(source), numSamples);
+        juce::FloatVectorOperations::copyWithMultiply(output[channel], buffer.getReadPointer(source), gain, numSamples);
+        const float* samples = output[channel];
+        for (int index = 0; index < numSamples; ++index) {
+            const float amplitude = std::abs(samples[index]);
+            peak = juce::jmax(peak, amplitude);
+            if (amplitude >= 0.999f) {
+                clipped = true;
+            }
+        }
+    }
+    publishOutputLevel(peak, clipped);
+}
+
+void InstrumentHost::setOutputGain(float gain) { outputGain_.store(juce::jlimit(0.0f, 1.0f, gain)); }
+
+float InstrumentHost::takeOutputPeak() { return outputPeak_.exchange(0.0f); }
+
+void InstrumentHost::playTestNote(int channel) {
+    if (plugin_ == nullptr || !outputOn_) {
+        return;
+    }
+    releaseTestNote();
+    testNoteChannel_ = juce::jlimit(1, 16, channel);
+    if (queue_.push(talkbox::MidiEvent::noteOn(testNoteChannel_, 60, 96))) {
+        testNoteOn_ = true;
+        testNoteOffAt_ = juce::Time::getMillisecondCounter() + 400;
+    }
+}
+
+void InstrumentHost::serviceTestNote() {
+    if (!testNoteOn_) {
+        return;
+    }
+    const auto now = juce::Time::getMillisecondCounter();
+    if (static_cast<juce::int32>(now - testNoteOffAt_) < 0) {
+        return;
+    }
+    releaseTestNote();
+}
+
+void InstrumentHost::releaseTestNote() {
+    if (!testNoteOn_) {
+        return;
+    }
+    queue_.push(talkbox::MidiEvent::noteOff(testNoteChannel_, 60, 0));
+    testNoteOn_ = false;
+}
+
+void InstrumentHost::deliverNoteOff(int channel) {
+    if (plugin_ == nullptr || !prepared_ || callbackAdded_) {
+        return;
+    }
+    juce::MidiBuffer notes;
+    notes.addEvent(messageFor(talkbox::MidiEvent::noteOff(juce::jlimit(1, 16, channel), 60, 0)), 0);
+    const int channels = juce::jmax(2, plugin_->getTotalNumOutputChannels());
+    juce::AudioBuffer<float> scratch(channels, 64);
+    scratch.clear();
+    plugin_->processBlock(scratch, notes);
+}
+
+void InstrumentHost::publishOutputLevel(float peak, bool clipped) {
+    float previous = outputPeak_.load();
+    while (peak > previous && !outputPeak_.compare_exchange_weak(previous, peak)) {
+    }
+    if (clipped) {
+        outputClipped_.store(true);
     }
 }
 

@@ -67,3 +67,5 @@ Not checked yet: a real VST3 on this machine, the talkbox speaker, and a Linux M
 ## Build
 
 Linux Mint and Windows commands are in `README.md`. CMake 3.22+, C++17, no third-party libraries for the core. The window fetches JUCE.
+
+A tag matching `v*.*.*` runs `.github/workflows/release.yml`. That builds Ubuntu 22.04 and Windows, runs the tests, and attaches the archives to a GitHub Release. The Linux archive is the Mint build. Until that workflow or a Mint machine has compiled the ALSA code, it is still unchecked.

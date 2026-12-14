@@ -124,6 +124,21 @@ build\talkbox-ui_artefacts\Release\talkbox-ui.exe
 
 A single-config build (Ninja) still places the executable under `talkbox-ui_artefacts`. The Linux ALSA code and this window have not been compiled on Mint yet.
 
+## Releases
+
+Pushing a tag `v*.*.*` runs [`.github/workflows/release.yml`](.github/workflows/release.yml). GitHub builds Ubuntu 22.04 and Windows, runs the tests, and attaches both archives to a Release. That Linux build is the one for Mint 21 and 22. Download it from the release page. The compiler and the `-dev` packages stay on the build machine.
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The workflow has to be in the commit you tag. The Actions tab can run the same build without publishing a Release.
+
+Each archive contains `talkbox-ui`, `talkbox`, and `talkbox-decode`. The tag number, without the leading `v`, is the version stored in the window. On Windows, a machine without the Visual C++ 2015–2022 runtime needs that redistributable (x64) before `talkbox-ui.exe` will start. The file is unsigned, so SmartScreen can warn the first time. You still install your own VST3.
+
+If the publish step is denied, allow the repository's workflow token to write contents.
+
 ## Next
 
 Build this on Linux Mint and load a native VST3 there. On Windows, one VST3 was loaded and its audio played. The Linux ALSA path has not been compiled on Mint yet.

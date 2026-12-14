@@ -75,6 +75,12 @@ public:
     void disableOutput();
     bool outputEnabled() const { return outputOn_; }
     juce::String outputDeviceName() const { return outputName_; }
+    void setOutputGain(float gain);
+    float takeOutputPeak();
+    bool outputClipped() const { return outputClipped_.load(); }
+    void clearOutputClip() { outputClipped_.store(false); }
+    void playTestNote(int channel);
+    void serviceTestNote();
 
     std::function<void()> onScanFinished;
     std::function<void()> onEditorChanged;
@@ -106,6 +112,9 @@ private:
     void suspendCallback();
     void resumeCallback();
     void render(float* const* output, int numOutputChannels, int numSamples);
+    void releaseTestNote();
+    void deliverNoteOff(int channel);
+    void publishOutputLevel(float peak, bool clipped);
 
     InstrumentQueue& queue_;
     std::shared_ptr<std::atomic<bool>> alive_ = std::make_shared<std::atomic<bool>>(true);
@@ -134,6 +143,12 @@ private:
     juce::AudioBuffer<float> renderBuffer_;
     juce::MidiBuffer midi_;
     int renderCapacity_ = 0;
+    std::atomic<float> outputGain_{1.0f};
+    std::atomic<float> outputPeak_{0.0f};
+    std::atomic<bool> outputClipped_{false};
+    bool testNoteOn_ = false;
+    int testNoteChannel_ = 1;
+    juce::uint32 testNoteOffAt_ = 0;
 };
 
 }  // namespace talkbox::ui

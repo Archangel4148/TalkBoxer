@@ -1,7 +1,10 @@
 cmake_minimum_required(VERSION 3.22)
 
+# A release tag passes -DTALKBOX_VERSION=1.2.3. Local builds stay on 0.1.0.
+set(TALKBOX_VERSION "0.1.0" CACHE STRING "Version embedded in talkbox-ui")
+
 project(talkbox
-    VERSION 0.1.0
+    VERSION ${TALKBOX_VERSION}
     DESCRIPTION "Talkbox controller bridge and instrument host"
     LANGUAGES C CXX)
 

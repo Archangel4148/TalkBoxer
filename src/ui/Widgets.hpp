@@ -131,6 +131,22 @@ private:
     int hover_ = -1;
 };
 
+// Plugin output level after the gain control. Clicking clears a held clip.
+class OutputMeter : public juce::Component {
+public:
+    void setPalette(const Palette& palette);
+    void setLevel(float level, bool clipped);
+    std::function<void()> onClearClip;
+
+    void paint(juce::Graphics& g) override;
+    void mouseUp(const juce::MouseEvent& event) override;
+
+private:
+    Palette palette_{};
+    float level_ = 0.0f;
+    bool clipped_ = false;
+};
+
 class HintLabel : public juce::Component {
 public:
     void setText(const juce::String& text);

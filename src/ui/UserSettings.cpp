@@ -104,6 +104,13 @@ int UserSettings::audioChannel() const {
 
 void UserSettings::setAudioChannel(int firstChannel) { write("audioChannel", firstChannel < 0 ? 0 : firstChannel); }
 
+double UserSettings::outputGain() const {
+    const double gain = file_->getDoubleValue("outputGain", 1.0);
+    return gain >= 0.0 && gain <= 1.0 ? gain : 1.0;
+}
+
+void UserSettings::setOutputGain(double gain) { write("outputGain", juce::jlimit(0.0, 1.0, gain)); }
+
 int UserSettings::startupTab() const {
     const int tab = file_->getIntValue("startupTab", 0);
     return tab >= 0 && tab <= 4 ? tab : 0;

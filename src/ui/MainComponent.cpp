@@ -305,6 +305,7 @@ MainComponent::MainComponent()
       publishMerged_("Publish merged"),
       pluginLabel_({}, "Plugin"),
       audioLabel_({}, "Audio"),
+      levelLabel_({}, "Level"),
       settingsPage_(settings_) {
     laf_.setPalette(palette_);
     setLookAndFeel(&laf_);
@@ -381,11 +382,31 @@ MainComponent::MainComponent()
     setRole(editorButton_, "Show editor", "quiet");
     editorButton_.setVisible(false);
     setRole(audioButton_, "Enable", "primary");
+    setRole(testButton_, "Test", "quiet");
+    gainSlider_.setSliderStyle(juce::Slider::LinearHorizontal);
+    gainSlider_.setTextBoxStyle(juce::Slider::TextBoxRight, false, 52, 20);
+    gainSlider_.setRange(0.0, 1.0, 0.01);
+    gainSlider_.setValue(settings_.outputGain(), juce::dontSendNotification);
+    gainSlider_.textFromValueFunction = [](double value) { return juce::String(juce::roundToInt(value * 100.0)) + "%"; };
+    gainSlider_.valueFromTextFunction = [](const juce::String& text) { return text.getDoubleValue() / 100.0; };
+    gainSlider_.onValueChange = [this] {
+        host_.setOutputGain(static_cast<float>(gainSlider_.getValue()));
+        if (!gainSlider_.isMouseButtonDown()) {
+            settings_.setOutputGain(gainSlider_.getValue());
+        }
+    };
+    gainSlider_.onDragEnd = [this] { settings_.setOutputGain(gainSlider_.getValue()); };
+    host_.setOutputGain(static_cast<float>(settings_.outputGain()));
+    outputMeter_.onClearClip = [this] { host_.clearOutputClip(); };
+    testButton_.onClick = [this] {
+        const int channel = channelFromCombo(keyboardChannel_);
+        host_.playTestNote(channel > 0 ? channel : 1);
+    };
     setRole(panicTalkbox_, "Panic talkbox", "quiet");
     setRole(panicKeyboard_, "Panic keyboard", "quiet");
     setRole(panicAll_, "Panic all", "danger");
     for (juce::TextButton* button : {&refreshButton_, &folderButton_, &scanButton_, &pluginButton_, &editorButton_,
-                                     &audioButton_, &panicTalkbox_, &panicKeyboard_, &panicAll_}) {
+                                     &audioButton_, &testButton_, &panicTalkbox_, &panicKeyboard_, &panicAll_}) {
         button->setMouseCursor(juce::MouseCursor::PointingHandCursor);
     }
     cable_.setMouseCursor(juce::MouseCursor::PointingHandCursor);
@@ -393,7 +414,7 @@ MainComponent::MainComponent()
     for (juce::Label* label : {&title_, &subtitle_, &liveTitle_, &devicesTitle_, &routingTitle_, &instrumentTitle_,
                                &instrumentStatus_, &editorTitle_, &talkboxStatus_, &keyboardStatus_, &parserLabel_,
                                &cableLabel_, &talkboxChannelLabel_, &keyboardChannelLabel_, &pluginLabel_,
-                               &audioLabel_}) {
+                               &audioLabel_, &levelLabel_, &latencyLabel_}) {
         prepare(*label);
     }
 
@@ -431,7 +452,8 @@ MainComponent::MainComponent()
     juce::Component* const instrumentChildren[] = {&pluginLabel_, &instrumentStatus_, &pluginCombo_, &folderButton_,
                                                    &scanButton_, &pluginButton_, &editorButton_, &audioLabel_,
                                                    &audioDevice_, &sampleRate_, &bufferSize_, &channelPair_,
-                                                   &audioButton_, &host_};
+                                                   &audioButton_, &levelLabel_, &latencyLabel_, &gainSlider_,
+                                                   &outputMeter_, &testButton_, &host_};
     auto adopt = [](SectionPanel& panel, juce::Component* const* children, int count) {
         for (int i = 0; i < count; ++i) {
             panel.addAndMakeVisible(children[i]);
@@ -440,7 +462,7 @@ MainComponent::MainComponent()
     adopt(panels_[0], liveChildren, 6);
     adopt(panels_[1], deviceChildren, 7);
     adopt(panels_[2], routingChildren, 8);
-    adopt(panels_[3], instrumentChildren, 14);
+    adopt(panels_[3], instrumentChildren, 19);
     panels_[0].setLayOut([this](juce::Rectangle<int> area) { layoutLive(area); });
     panels_[1].setLayOut([this](juce::Rectangle<int> area) { layoutDevices(area); });
     panels_[2].setLayOut([this](juce::Rectangle<int> area) { layoutRouting(area); });
@@ -715,7 +737,18 @@ void MainComponent::layoutInstrument(juce::Rectangle<int> area) {
     sampleRate_.setBounds(audio.removeFromRight(96));
     audio.removeFromRight(8);
     audioDevice_.setBounds(audio);
-    area.removeFromTop(8);
+    area.removeFromTop(16);
+    auto levelTitle = area.removeFromTop(18);
+    latencyLabel_.setBounds(levelTitle.removeFromRight(72));
+    levelLabel_.setBounds(levelTitle);
+    area.removeFromTop(6);
+    auto level = area.removeFromTop(36);
+    testButton_.setBounds(level.removeFromRight(72));
+    level.removeFromRight(8);
+    outputMeter_.setBounds(level.removeFromRight(juce::jmin(220, juce::jmax(80, level.getWidth() / 2))));
+    level.removeFromRight(8);
+    gainSlider_.setBounds(level);
+    area.removeFromTop(10);
     instrumentStatus_.setBounds(area.removeFromTop(22));
     host_.setVisible(false);
     host_.setBounds({});
@@ -748,6 +781,7 @@ bool MainComponent::handleShortcutKey(const juce::KeyPress& key) {
 void MainComponent::parentHierarchyChanged() { colourWindow(); }
 
 void MainComponent::timerCallback() {
+    host_.serviceTestNote();
     if (++tick_ >= 60) {
         tick_ = 0;
         if (!popupOpen()) {
@@ -800,10 +834,20 @@ void MainComponent::applyFonts() {
     serialRow_.applyFonts(uiFont(13.0f, true), uiFont(12.0f, false), palette_.text);
     keyboardRow_.applyFonts(uiFont(13.0f, true), uiFont(12.0f, false), palette_.text);
     outputRow_.applyFonts(uiFont(13.0f, true), uiFont(12.0f, false), palette_.text);
-    for (juce::Label* label : {&pluginLabel_, &audioLabel_}) {
+    for (juce::Label* label : {&pluginLabel_, &audioLabel_, &levelLabel_}) {
         label->setFont(uiFont(13.0f, true));
         label->setColour(juce::Label::textColourId, palette_.text);
     }
+    latencyLabel_.setFont(uiFont(12.5f, false));
+    latencyLabel_.setColour(juce::Label::textColourId, palette_.muted);
+    latencyLabel_.setJustificationType(juce::Justification::centredRight);
+    gainSlider_.setColour(juce::Slider::backgroundColourId, palette_.raised);
+    gainSlider_.setColour(juce::Slider::trackColourId, palette_.accent);
+    gainSlider_.setColour(juce::Slider::thumbColourId, palette_.text);
+    gainSlider_.setColour(juce::Slider::textBoxTextColourId, palette_.text);
+    gainSlider_.setColour(juce::Slider::textBoxBackgroundColourId, palette_.surface);
+    gainSlider_.setColour(juce::Slider::textBoxOutlineColourId, palette_.stroke);
+    outputMeter_.setPalette(palette_);
     deviceHint_.setAppearance(uiFont(12.5f, false), palette_.muted);
     routingHint_.setAppearance(uiFont(12.5f, false), palette_.muted);
     liveHint_.setAppearance(uiFont(12.5f, false), palette_.warn);
@@ -932,9 +976,18 @@ void MainComponent::sync() {
                           true);
     }
 
+    const auto nowMs = juce::Time::getMillisecondCounter();
+    if (snap.parser.messagesEmitted != lastTalkboxMessages_) {
+        lastTalkboxMessages_ = snap.parser.messagesEmitted;
+        lastTalkboxMessageMs_ = nowMs;
+    }
+    const bool talkboxQuiet = lastTalkboxMessages_ == 0 || static_cast<juce::int32>(nowMs - lastTalkboxMessageMs_) > 1000;
+
     juce::String parser;
     juce::Colour parserColour = palette_.muted;
-    if (!snap.esp32Connected && snap.parser.bytesSeen == 0 && !snap.hasPitchBend) {
+    if (controller_.serialOpen() && snap.esp32Connected && talkboxQuiet) {
+        parser = "Connected, waiting";
+    } else if (!snap.esp32Connected && snap.parser.bytesSeen == 0 && !snap.hasPitchBend) {
         parser = {};
     } else {
         parser << juce::String(static_cast<juce::int64>(snap.parser.messagesEmitted)) << " messages" << dot()
@@ -986,6 +1039,23 @@ void MainComponent::sync() {
     setRole(scanButton_, pluginBusy ? "Scanning" : "Scan", "quiet");
     setRole(pluginButton_, host_.loaded() ? "Unload" : "Load", host_.loaded() ? "quiet" : "primary");
     pluginButton_.setEnabled(host_.loaded() || pluginCombo_.getSelectedId() > 0);
+    const double rate = sampleRate_.getText().getDoubleValue();
+    const int buffer = bufferSize_.getText().getIntValue();
+    if (rate > 0.0 && buffer > 0) {
+        const double milliseconds = 1000.0 * static_cast<double>(buffer) / rate;
+        latencyLabel_.setText(juce::String(milliseconds, milliseconds >= 10.0 ? 0 : 1) + " ms", juce::dontSendNotification);
+    } else {
+        latencyLabel_.setText({}, juce::dontSendNotification);
+    }
+    const float instant = host_.takeOutputPeak();
+    outputMeterLevel_ = juce::jmax(instant, outputMeterLevel_ * 0.82f);
+    if (!host_.outputEnabled()) {
+        outputMeterLevel_ = 0.0f;
+        host_.clearOutputClip();
+    }
+    outputMeter_.setLevel(outputMeterLevel_, host_.outputEnabled() && host_.outputClipped());
+    testButton_.setEnabled(host_.loaded() && host_.outputEnabled());
+
     const bool showEditorButton = host_.loaded() && host_.hasEditor();
     editorButton_.setVisible(showEditorButton);
     if (showEditorButton) {

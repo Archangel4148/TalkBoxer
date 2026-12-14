@@ -396,6 +396,42 @@ void CaptionButtons::mouseDown(const juce::MouseEvent& event) {
     }
 }
 
+void OutputMeter::setPalette(const Palette& palette) {
+    palette_ = palette;
+    repaint();
+}
+
+void OutputMeter::setLevel(float level, bool clipped) {
+    level = juce::jlimit(0.0f, 1.0f, level);
+    if (std::abs(level - level_) < 0.002f && clipped == clipped_) {
+        return;
+    }
+    level_ = level;
+    clipped_ = clipped;
+    repaint();
+}
+
+void OutputMeter::paint(juce::Graphics& g) {
+    auto bounds = getLocalBounds().toFloat().reduced(0.0f, 12.0f);
+    auto mark = bounds.removeFromRight(14.0f);
+    bounds.removeFromRight(8.0f);
+    g.setColour(palette_.meterTrack);
+    g.fillRoundedRectangle(bounds, 4.0f);
+    const auto fill = bounds.withWidth(bounds.getWidth() * level_);
+    g.setColour(clipped_ ? palette_.warn : palette_.accent);
+    if (fill.getWidth() > 1.0f) {
+        g.fillRoundedRectangle(fill, 4.0f);
+    }
+    g.setColour(clipped_ ? palette_.danger : palette_.stroke);
+    g.fillEllipse(mark.withSizeKeepingCentre(10.0f, 10.0f));
+}
+
+void OutputMeter::mouseUp(const juce::MouseEvent&) {
+    if (clipped_ && onClearClip) {
+        onClearClip();
+    }
+}
+
 void HintLabel::setText(const juce::String& text) {
     text_ = text;
     repaint();
